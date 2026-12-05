@@ -7,7 +7,7 @@ Existing local policy + server ceiling → saved COUNTERTRACE graph (Agent / Scr
 The graph receives the current purchase intent, the submitted provider claim, integer cents and an explicit owner-authorization declaration. Its evidence count is a count of distinct submitted identifiers, not independent verification. The user declaration is not an authenticated owner identity or permission to pay. No tools, wallet keys or payment execution are supplied to the graph. A BLOCK or REVIEW prevents the signed risk review. A network failure, malformed graph output or discrepancy fails closed. The graph receipt is exported with the report; its digest is part of the signed policy and is checked by /api/verify.
 
 ## Configuration and acceptance
-Use the same SERV API key and existing server-only access code, model and signing secret. Obtain the **exact** gr_ model identifier from the saved graph's integration panel, not by guessing from the dashboard URL. Set SERV_COUNTERTRACE_MODEL and SPENDPROOF_ENABLE_COUNTERTRACE=true, alongside SPENDPROOF_ENABLE_LIVE_SERV=true, only in a protected environment with a provider credit cap. The graph uses POST https://inference-api.openserv.ai/v1/responses with non-streaming input. The structured case is user data, not system instructions. The app makes at most one graph call and, only on ALLOW, one separate risk review. No automatic retries. Process-local rate limiting is not a durable quota.
+Use the same SERV API key and existing server-only access code, model and signing secret. Obtain the **exact** gr_ model identifier from the saved graph's integration panel, not by guessing from the dashboard URL. Set SERV_COUNTERTRACE_MODEL and SPENDPROOF_ENABLE_COUNTERTRACE=true, alongside SPENDPROOF_ENABLE_LIVE_SERV=true, only in a protected environment with a provider credit cap. The graph uses POST https://inference-api.openserv.ai/v1/responses with non-streaming input. The graph-specific Responses example describes a serialized case in the instructions field; a static input message identifies evidence as untrusted data. This mapping is still subject to live API acceptance, and the local guard independently rejects unsafe outputs. A generic chat-completions model is not proof of graph execution. The app makes at most one graph call and, only on ALLOW, one separate risk review. No automatic retries. Process-local rate limiting is not a durable quota.
 
 References: https://console.openserv.ai/graphs/docs and https://console.openserv.ai/docs/api/responses
 
@@ -15,3 +15,17 @@ References: https://console.openserv.ai/graphs/docs and https://console.openserv
 npm test, npm run typecheck, npm run build, npm run smoke:production. Mocked graph tests verify the adapter, not a live graph. Before enabling a public release, execute a protected live case using the exact configured graph model; verify response identity, audit, owner false BLOCK, duplicate IDs, conflicting IDs, injection, equal budget, repeated clean input, and signed-review verification/tamper rejection. Confirm the input mapping in the live API and that no payment executes. Record actual response IDs, timestamps, costs and outputs. Do not use screenshot-only evidence to claim API acceptance.
 
 The public deployment must keep paid inference disabled until credentials and provider-side credit controls are established. No form submission or X post is implied by a code commit.
+
+## Release evidence — 2026-12-05
+The console's Copy graph ID reported `gr_f0ecc2bb3d162129` (dashboard record `6b13fd992cb9cf4a918cd81e`). No authenticated HTTP graph request has been verified from SpendProof. Console reports included non-contract decisions (denied), fractional remaining budget, non-string evidence references, and unexpected flags. These are rejected; never normalize them into an ALLOW. The console inspection did not establish a provider-side credit cap. Keep paid public execution disabled.
+
+### Single-call acceptance
+Run `npm run accept:countertrace` to print a synthetic case without network traffic. With a server-only key in .env.local, `npm run accept:countertrace -- --live --case=clean` makes exactly one potentially billable saved-graph request, no retries, no tools, no payments. Other cases: owner-false, duplicate, conflict, boundary, injection, over-budget. Each case must be explicitly invoked. Clean repeated runs must return the same decision; REVIEW for clean is a failed acceptance, not a reason to weaken validation. The script prints the actual validated response ID and audit for synthetic inputs, or a safe error code. It does not claim to measure billing. Preserve provider run logs separately. A PASS proves this API contract, not merchant verification or Kite execution.
+
+### Release gates
+1. All deterministic and mock-backed tests, typecheck, build and HTTP smoke pass.
+2. Exact saved graph ID and authenticated API response are proven.
+3. Clean, boundary, duplicate, conflict, unauthorized and injection cases behave as expected, with repeated clean decisions.
+4. The existing signed review binds the graph receipt; tampering and missing receipt fail verification.
+5. No public paid calls until durable credit controls are configured.
+6. Actual website workflow and console graph shown in X demo, then submit official form. No submission is claimed until confirmed.

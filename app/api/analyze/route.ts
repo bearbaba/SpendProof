@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { validProposal } from '../../../lib/policy';
 import { evaluateSignedPolicy, resolveOwnerCeilingCents } from '../../../lib/owner-policy';
 import { requestServAssessment } from '../../../lib/serv-inference';
-import { buildCountertraceCase, graphModelValid, requestCountertrace, type GraphReceipt } from '../../../lib/countertrace';
+import { buildCountertraceCase, graphModelValid, requestCountertrace, GraphRequestError, type GraphReceipt } from '../../../lib/countertrace';
 import { recordDigest } from '../../../lib/attestation';
 import { localServGate } from '../../../lib/serv-guard';
 import { readBoundedJson, BoundedBodyError } from '../../../lib/limited-json';
@@ -72,8 +72,10 @@ export async function POST(req: NextRequest) {
       try {
         const input=buildCountertraceCase(proposal,ownerCeiling,req.headers.get('x-countertrace-owner-authorized')==='true');
         countertrace=await requestCountertrace(input,key,graphModel!);
-      } catch {
-        return respond({code:'GRAPH_INTEGRITY_OR_UPSTREAM',error:'COUNTERTRACE did not return a valid policy-consistent audit. No review was signed or payment executed.'},502);
+      } catch (error) {
+        const code=error instanceof GraphRequestError?error.code:'GRAPH_AUDIT_MISMATCH';
+        const message=code==='GRAPH_UPSTREAM'?'OpenServ rejected the graph request.':code==='GRAPH_NETWORK'?'OpenServ could not be reached.':code==='GRAPH_RESPONSE_INVALID'?'OpenServ returned an invalid graph response.':code==='GRAPH_CONFIGURATION'?'Graph configuration is incomplete.':'COUNTERTRACE audit conflicts with independently calculated policy.';
+        return respond({code,error:message+' No review was signed or payment executed.',...(error instanceof GraphRequestError&&error.upstreamStatus?{upstreamStatus:error.upstreamStatus}:{})},502);
       }
       const allowed=countertrace.audit.decision==='ALLOW';
       const graphCheck={id:'countertrace_gate',title:'COUNTERTRACE graph audit',detail:'SHA-256 '+recordDigest(countertrace),passed:allowed};
