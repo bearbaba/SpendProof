@@ -4,9 +4,13 @@ import { recordDigest } from './attestation.ts';
 export const COUNTERTRACE_ENDPOINT = 'https://inference-api.openserv.ai/v1/responses';
 export const COUNTERTRACE_GRAPH_ID = 'gr_f0ecc2bb3d162129'; // Copy graph ID in the console, not its dashboard ID.
 export class GraphRequestError extends Error {
-  constructor(readonly code:'GRAPH_CONFIGURATION'|'GRAPH_NETWORK'|'GRAPH_UPSTREAM'|'GRAPH_RESPONSE_INVALID'|'GRAPH_AUDIT_MISMATCH',readonly upstreamStatus?:number){
+  readonly code:'GRAPH_CONFIGURATION'|'GRAPH_NETWORK'|'GRAPH_UPSTREAM'|'GRAPH_RESPONSE_INVALID'|'GRAPH_AUDIT_MISMATCH';
+  readonly upstreamStatus?:number;
+  constructor(code:GraphRequestError['code'],upstreamStatus?:number){
     super(code);
     this.name='GraphRequestError';
+    this.code=code;
+    this.upstreamStatus=upstreamStatus;
   }
 }
 export type GraphCase = {

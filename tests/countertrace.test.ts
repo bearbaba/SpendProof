@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { buildCountertraceCase, validateCountertraceAudit, requestCountertrace, COUNTERTRACE_ENDPOINT, GraphRequestError, type GraphCase } from '../lib/countertrace.ts';
 import type { Proposal } from '../lib/policy.ts';
 const p:Proposal={task:'Retrieve one dataset for the report',provider:'Example',endpoint:'https://example.org/api',evidenceUrl:'https://example.org/pricing',amountUsd:.25,budgetUsd:5,perTxUsd:1,remainingUsd:2,supportsX402:true,method:'GET'};
@@ -42,4 +43,11 @@ test('provider rejection, schema rejection and invariant rejection have safe dis
   [new Response('x'.repeat(64_001)),'GRAPH_RESPONSE_INVALID'],
  ] as const) await assert.rejects(requestCountertrace(c,'fake-key',model,async()=>response),(e:unknown)=>e instanceof GraphRequestError&&e.code===code);
  await assert.rejects(requestCountertrace(c,'fake-key',model,async()=>{throw Error('secret upstream text')}),(e:unknown)=>e instanceof GraphRequestError&&e.code==='GRAPH_NETWORK'&&!e.message.includes('secret'));
+});
+
+test('acceptance CLI is offline unless explicitly enabled and fails without credentials',()=>{
+ const env={...process.env,SERV_REASONING_API_KEY:'',SERV_COUNTERTRACE_MODEL:'gr_test123'};
+ const run=(args:string[])=>spawnSync(process.execPath,['--experimental-strip-types','scripts/accept-countertrace.mjs',...args],{env,encoding:'utf8',timeout:5000});
+ const dry=run(['--case=duplicate']);assert.equal(dry.status,0);const result=JSON.parse(dry.stdout);assert.equal(result.status,'COUNTERTRACE_PREFLIGHT_PASS');assert.equal(result.networkCalls,0);assert.equal(result.expected,'REVIEW');
+ const missing=run(['--live']);assert.equal(missing.status,2);assert.match(missing.stderr,/GRAPH_KEY_MISSING/);
 });
