@@ -58,6 +58,7 @@ try {
     assert.equal(status.service,'SpendProof');
     assert.equal(status.policyEngine,'ready');
     assert.equal(status.servMode,'disabled');
+    assert.equal(status.countertraceMode,'disabled','Public paid graph inference must remain disabled');
     assert.equal(status.serverReviewMaxUsd,1);
     assert.equal(status.paymentExecution,'not-available-in-app');
     assert.equal(status.independentPaymentVerification,false);
