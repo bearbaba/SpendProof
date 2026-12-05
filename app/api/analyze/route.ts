@@ -3,11 +3,13 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { validProposal } from '../../../lib/policy';
 import { evaluateSignedPolicy, resolveOwnerCeilingCents } from '../../../lib/owner-policy';
 import { requestServAssessment } from '../../../lib/serv-inference';
+import { buildCountertraceCase, graphModelValid, requestCountertrace, type GraphReceipt } from '../../../lib/countertrace';
+import { recordDigest } from '../../../lib/attestation';
 import { localServGate } from '../../../lib/serv-guard';
 import { readBoundedJson, BoundedBodyError } from '../../../lib/limited-json';
 
 export const runtime = 'nodejs';
-export const maxDuration = 25;
+export const maxDuration = 60;
 const respond = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -45,9 +47,14 @@ export async function POST(req: NextRequest) {
   if(ownerCeiling===null){
     return respond({code:'INVALID_OWNER_POLICY',error:'The server spending ceiling is not configured safely. No review has been signed.'},503);
   }
-  const policy = evaluateSignedPolicy(proposal,ownerCeiling);
+  let policy = evaluateSignedPolicy(proposal,ownerCeiling);
   if (policy.verdict === 'BLOCK') {
     return respond({ mode: 'policy', policy, serv: null, paymentExecuted: false });
+  }
+  const graphEnabled=process.env.SPENDPROOF_ENABLE_COUNTERTRACE==='true';
+  const graphModel=process.env.SERV_COUNTERTRACE_MODEL;
+  if(graphEnabled&&!graphModelValid(graphModel)){
+    return respond({code:'GRAPH_NOT_CONFIGURED',error:'COUNTERTRACE graph model is missing or invalid. No review was signed.'},503);
   }
   // No cross-instance quota is claimed: provider credit limits remain essential.
   const gate = localServGate.reserve();
@@ -60,6 +67,19 @@ export async function POST(req: NextRequest) {
     },{status:429,headers:{'Cache-Control':'no-store','Retry-After':String(gate.retryAfterSeconds)}});
   }
   try {
+    let countertrace:GraphReceipt|undefined;
+    if(graphEnabled){
+      try {
+        const input=buildCountertraceCase(proposal,ownerCeiling,req.headers.get('x-countertrace-owner-authorized')==='true');
+        countertrace=await requestCountertrace(input,key,graphModel!);
+      } catch {
+        return respond({code:'GRAPH_INTEGRITY_OR_UPSTREAM',error:'COUNTERTRACE did not return a valid policy-consistent audit. No review was signed or payment executed.'},502);
+      }
+      const allowed=countertrace.audit.decision==='ALLOW';
+      const graphCheck={id:'countertrace_gate',title:'COUNTERTRACE graph audit',detail:'SHA-256 '+recordDigest(countertrace),passed:allowed};
+      policy={...policy,checks:[...policy.checks,graphCheck],reasons:allowed?policy.reasons:[...policy.reasons,'COUNTERTRACE requires correction or review'],verdict:countertrace.audit.decision==='BLOCK'?'BLOCK':policy.verdict};
+      if(!allowed)return respond({mode:'policy',policy,serv:null,countertrace,paymentExecuted:false});
+    }
     const outcome=await requestServAssessment({
       proposal,policy,key,model,auditSecret,
     });
@@ -71,7 +91,7 @@ export async function POST(req: NextRequest) {
         ...(outcome.upstreamStatus?{upstreamStatus:outcome.upstreamStatus}:{}),
       },outcome.status);
     }
-    return respond(outcome.data);
+    return respond({...outcome.data,...(countertrace?{countertrace}:{})});
   }finally{
     gate.release();
   }

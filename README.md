@@ -10,6 +10,10 @@ SpendProof evaluates whether an AI agent's proposed API purchase is within expli
 
 **Evidence boundary:** the operator also provided a BaseScan transaction record reporting **Success** in block **53494088** and the matching **0.01 official Base USDC Transfer** to `0xEd617F79201248Df99909fBde4269b6EEAEE39B6`. This is user-supplied public-explorer evidence, not a directly fetched independent JSON-RPC receipt. SpendProof never executed the payment in its own browser/server; the CLI handoff is still external. See [Kite paid acceptance evidence](docs/KITE_PAID_ACCEPTANCE.md). Keep live SERV disabled in public production.
 
+## Expansion Round — COUNTERTRACE integration
+
+SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate in the existing live purchase review. The saved graph is called through the SERV Responses API; independent local checks reject inconsistent decisions, counters, flags, evidence references and any execution authorization. Only a validated ALLOW can advance to the existing separately signed SERV risk review. Neither authorizes payment. The public demo remains free and paid graph execution is off by default. See [integration and acceptance checklist](docs/COUNTERTRACE.md). Live API acceptance is required before claiming a successful deployment.
+
 ## Current scope
 
 - Deterministic policy checks (budget, per-transaction ceiling, merchant URL, evidence requirements).
