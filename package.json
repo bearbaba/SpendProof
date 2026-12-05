@@ -14,7 +14,8 @@
     "preflight:kite": "node --experimental-strip-types scripts/kite-preflight.mjs",
     "accept:kite": "node --experimental-strip-types scripts/accept-kite-unpaid.mjs",
     "smoke:live": "node scripts/smoke-live-demo.mjs",
-    "inspect:ip402": "node --experimental-strip-types scripts/inspect-ip402.mjs"
+    "inspect:ip402": "node --experimental-strip-types scripts/inspect-ip402.mjs",
+    "accept:countertrace": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/accept-countertrace.mjs"
   },
   "dependencies": {
     "next": "^16.0.0",
