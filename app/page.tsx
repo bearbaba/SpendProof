@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { evaluate, type Decision, type Proposal, type ServAssessment } from '../lib/policy';
 import { buildKiteSteps, evaluateCatalogReview, defaultKiteSafety, type CatalogReview, type KiteSafety } from '../lib/kite';
+import type { GraphReceipt } from '../lib/countertrace';
 import type { DecisionRecord } from '../lib/attestation';
 import { getHandoffState } from '../lib/handoff-readiness';
 import { emptyObservation, reconcileObservation, type PaymentObservation } from '../lib/reconciliation';
@@ -20,7 +21,7 @@ type CaseId = 'within'|'over'|'missing'|'ip402';
 type Report = {
   createdAt: string; mode: 'local-policy'|'serv-live'|'policy';
   proposal: Proposal; policy: Decision; serv: ServAssessment|null;
-  paymentExecuted: false; model?: string; attestation?: DecisionRecord|null;
+  paymentExecuted: false; model?: string; attestation?: DecisionRecord|null; countertrace?:GraphReceipt;
 };
 
 const cases: Record<CaseId, { label:string; sub:string; proposal:Proposal }> = {
@@ -78,6 +79,8 @@ function Dot({ ok }:{ok:boolean}) {
 export default function Page() {
   const [area,setArea] = useState<Area>('workspace');
   const [servMode,setServMode] = useState<'unknown'|'disabled'|'live-enabled-unverified'>('unknown');
+  const [countertraceMode,setCountertraceMode]=useState('disabled');
+  const [ownerDeclared,setOwnerDeclared]=useState(false);
   const [serverReviewCap,setServerReviewCap] = useState<number|null>(null);
   const [caseId,setCaseId] = useState<CaseId>('within');
   const [proposal,setProposal] = useState<Proposal>(cases.within.proposal);
@@ -108,6 +111,7 @@ export default function Page() {
       .then(data=>{
         if(active){
           setServMode(data?.servMode==='live-enabled-unverified'?'live-enabled-unverified':'disabled');
+          setCountertraceMode(data?.countertraceMode==='configured-unverified'?'configured-unverified':data?.countertraceMode==='configuration-required'?'configuration-required':'disabled');
           setServerReviewCap(
             typeof data?.serverReviewMaxUsd==='number' && Number.isFinite(data.serverReviewMaxUsd)
               ? data.serverReviewMaxUsd : null
@@ -136,6 +140,7 @@ export default function Page() {
   }
   function update<K extends keyof Proposal>(key:K,value:Proposal[K]) {
     invalidatePendingAnalysis();
+    setOwnerDeclared(false);
     setProposal(v=>({...v,[key]:value}));
     setObservation({...emptyObservation});
     setCatalogReview(v=>({...v,userConfirmed:false}));
@@ -145,6 +150,7 @@ export default function Page() {
   }
   function selectCase(id:CaseId) {
     invalidatePendingAnalysis();
+    setOwnerDeclared(false);
     setCaseId(id);setProposal({...cases[id].proposal});
     setObservation({...emptyObservation});
     setCatalogReview({serviceId:'',endpoint:'',priceUsd:0,userConfirmed:false});
@@ -182,7 +188,7 @@ export default function Page() {
     try{
       const response=await fetch('/api/analyze',{
         method:'POST',
-        headers:{'Content-Type':'application/json','x-spendproof-access':access},
+        headers:{'Content-Type':'application/json','x-spendproof-access':access,'x-countertrace-owner-authorized':String(ownerDeclared)},
         body:JSON.stringify(submittedProposal),
         signal:controller.signal,
       });
@@ -191,7 +197,7 @@ export default function Page() {
       if(nonce!==analysisNonce.current) return;
       if(!response.ok) throw Error(typeof data.error==='string'?data.error:'SERV is unavailable.');
       if(!data.policy || !['BLOCK','REVIEW'].includes(data.policy.verdict)) throw Error('Unexpected response format.');
-      setReport({createdAt:new Date().toISOString(),mode:data.mode,proposal:submittedProposal,policy:data.policy,serv:data.serv||null,paymentExecuted:false,model:data.model,attestation:data.attestation||null});
+      setReport({createdAt:new Date().toISOString(),mode:data.mode,proposal:submittedProposal,policy:data.policy,serv:data.serv||null,paymentExecuted:false,model:data.model,attestation:data.attestation||null,countertrace:data.countertrace});
       setVerification('idle');
     }catch(e){
       if(nonce===analysisNonce.current && !(e instanceof Error && e.name==='AbortError')){
@@ -212,7 +218,7 @@ export default function Page() {
       const response=await fetch('/api/verify',{
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({attestation:report.attestation,proposal:report.proposal,policy:report.policy,serv:report.serv}),
+        body:JSON.stringify({attestation:report.attestation,proposal:report.proposal,policy:report.policy,serv:report.serv,countertrace:report.countertrace}),
       });
       const data=await response.json();
       if(nonce===verificationNonce.current) setVerification(response.ok && data.authentic===true?'verified':'invalid');
@@ -345,9 +351,11 @@ export default function Page() {
                 {([['amountUsd','Proposed cost'],['budgetUsd','Task budget'],['perTxUsd','Per-tx limit'],['remainingUsd','Remaining budget']] as const).map(([id,name])=><label className="field" key={id}><span>{name}</span><div className="amount-input"><span>$</span><input type="number" min="0" max="100000" step="0.01" value={proposal[id]} onChange={e=>update(id,Number(e.target.value))}/><small>USD</small></div></label>)}
               </div>
               <label className="check-field"><input type="checkbox" checked={proposal.supportsX402} onChange={e=>update('supportsX402',e.target.checked)}/><span><strong>Provider claims x402 compatibility</strong><small>Check this only if you have a provider claim; it is not independent verification.</small></span></label>
+              <div className="demo-mode-hint"><ShieldCheck size={17}/><span><strong>COUNTERTRACE · Graph Sharding</strong><br/>{countertraceMode==='configured-unverified'?'A live graph audit must return ALLOW before the separate signed SERV risk review. Up to two billable calls; no payment execution.':countertraceMode==='configuration-required'?'Graph enabled but server configuration is incomplete. No signed review can be issued.':'Graph integration is off in this environment. Free local policy checks remain available.'}</span></div>
+              {countertraceMode==='configured-unverified'&&<label className="check-field"><input type="checkbox" checked={ownerDeclared} disabled={busy} onChange={e=>{invalidatePendingAnalysis();setOwnerDeclared(e.target.checked);setReport(null);verificationNonce.current+=1;setVerification('idle');setKiteSafety({...defaultKiteSafety});}}/><span><strong>Owner authorization declaration</strong><small>I confirm the owner authorized this proposed request for review. This is user-declared, not independent identity verification or payment approval.</small></span></label>}
               <div className="form-actions">
                 <button className={servMode==='live-enabled-unverified'?'btn-outline':'btn-dark'} onClick={localCheck}><Play size={16}/> Run free policy check</button>
-                <button className={servMode==='live-enabled-unverified'?'btn-dark':'btn-outline serv-disabled'} onClick={liveAnalysis} disabled={busy || servMode!=='live-enabled-unverified'} title={servMode!=='live-enabled-unverified'?'Live SERV is intentionally disabled in the public demo. The free policy check remains available.':'Runs one potentially paid SERV inference call'}>{busy?<LoaderCircle size={16} className="spinning"/>:servMode==='live-enabled-unverified'?<Sparkles size={16}/>:<LockKeyhole size={16}/>} {busy?'Analyzing…':servMode==='live-enabled-unverified'?'Analyze with SERV':'SERV disabled on public demo'}</button>
+                <button className={servMode==='live-enabled-unverified'?'btn-dark':'btn-outline serv-disabled'} onClick={liveAnalysis} disabled={busy || servMode!=='live-enabled-unverified'} title={servMode!=='live-enabled-unverified'?'Live SERV is intentionally disabled in the public demo. The free policy check remains available.':countertraceMode==='configured-unverified'?'Runs a graph audit, then a risk review only if ALLOW (up to two paid calls)':'Runs one potentially paid SERV inference call'}>{busy?<LoaderCircle size={16} className="spinning"/>:servMode==='live-enabled-unverified'?<Sparkles size={16}/>:<LockKeyhole size={16}/>} {busy?'Analyzing…':servMode==='live-enabled-unverified'?(countertraceMode==='configured-unverified'?'Run COUNTERTRACE + SERV':'Analyze with SERV'):'SERV disabled on public demo'}</button>
               </div>
               {servMode==='live-enabled-unverified'
                 ? <div className="access-field"><LockKeyhole size={15}/><input type="password" value={access} onChange={e=>setAccess(e.target.value)} autoComplete="off" placeholder="Project access code for live SERV" aria-label="SERV access code"/><span>SERVER AUTH</span></div>
@@ -367,7 +375,8 @@ export default function Page() {
               <div className="decision-bottom"><div className="decision-cost"><span>Proposed charge</span><strong>{usd(proposal.amountUsd)}</strong></div><div className="decision-cost"><span>Task ceiling</span><strong>{usd(proposal.budgetUsd)}</strong></div><div className="decision-cost"><span>Funds transferred</span><strong>$0.00</strong></div></div>
               {report && <div className="analysis-result">
                 <div className="analysis-result-head"><strong><Activity size={17}/> {report.mode==='serv-live'?'Live SERV analysis':'Local policy result'}</strong><button onClick={()=>setArea('audit')}>Audit details <ArrowRight size={15}/></button></div>
-                {report.serv?<><p>{report.serv.summary}</p><span className={'risk-pill risk-'+report.serv.risk}>{report.serv.risk.toUpperCase()} RISK</span>{report.serv.concerns.length>0&&<ul>{report.serv.concerns.map((x,i)=><li key={i}>{x}</li>)}</ul>}</>:<p>{report.policy.verdict==='BLOCK'?'Request blocked by deterministic guardrails. No SERV call or payment was performed.':'Policy check completed locally. No provider verification, SERV call or payment was performed.'}</p>}
+                {report.countertrace&&<div><strong>COUNTERTRACE: {report.countertrace.audit.decision}</strong><p>{report.countertrace.audit.unique_evidence_count} distinct submitted IDs · {report.countertrace.audit.remaining_budget} cents remaining · execution_authorized: false</p><p>{[...report.countertrace.audit.hard_block_flags,...report.countertrace.audit.review_flags].join(' · ')||'No policy flags returned. Not independent verification.'}</p></div>}
+                {report.serv?<><p>{report.serv.summary}</p><span className={'risk-pill risk-'+report.serv.risk}>{report.serv.risk.toUpperCase()} RISK</span>{report.serv.concerns.length>0&&<ul>{report.serv.concerns.map((x,i)=><li key={i}>{x}</li>)}</ul>}</>:<p>{report.countertrace?'Graph audit completed; no signed risk review or payment was issued.':report.policy.verdict==='BLOCK'?'Request blocked by deterministic guardrails. No SERV call or payment was performed.':'Policy check completed locally. No provider verification, SERV call or payment was performed.'}</p>}
               </div>}
             </section>
           </div>
@@ -384,6 +393,7 @@ export default function Page() {
             <><div className="audit-summary"><div><span>FINAL POLICY STATUS</span><strong className={report.policy.verdict==='BLOCK'?'text-red':'text-amber'}>{report.policy.verdict}</strong></div><div><span>EXECUTION</span><strong>NOT EXECUTED</strong></div><div><span>ANALYSIS TYPE</span><strong>{report.mode==='serv-live'?'LIVE SERV':'LOCAL POLICY'}</strong></div><div><span>EVALUATED</span><strong>{new Date(report.createdAt).toLocaleString()}</strong></div></div>
             <div className="audit-section-title">Control-by-control evidence</div>
             <div className="audit-records">{report.policy.checks.map((c,i)=><div key={c.id}><span className="record-number">{String(i+1).padStart(2,'0')}</span><Dot ok={c.passed}/><div><strong>{c.title}</strong><p>{c.detail}</p></div><span className={c.passed?'record-passed':'record-blocked'}>{c.passed?'PASS':'FAIL'}</span></div>)}</div>
+            {report.countertrace&&<div className="serv-audit"><div className="audit-section-title">COUNTERTRACE · {report.countertrace.audit.decision}</div><p>Graph model: {report.countertrace.model} · Response: {report.countertrace.responseId}</p><p>Execution authorized: false · Evidence is submitted, not verified. The graph digest is included in a signed policy only if the separate risk review is issued.</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{JSON.stringify(report.countertrace.audit,null,2)}</pre></div>}
             {report.serv && <div className="serv-audit"><div className="audit-section-title">SERV Reasoning assessment · {report.model||'configured model'}</div><p>{report.serv.summary}</p><strong>Evidence gaps</strong><ul>{report.serv.evidenceGaps.length?report.serv.evidenceGaps.map((x,i)=><li key={i}>{x}</li>):<li>Provider verification still requires an external source.</li>}</ul></div>}
             {report.attestation && <div className="signed-proof"><div><strong><ShieldCheck size={16}/> Server-signed decision</strong><p>{verification==='verified'?'Purchase, policy and SERV assessment verified · no payment verified':verification==='invalid'?'Verification failed · this decision is not authenticated':'HMAC-SHA256 binds the purchase intent, policy checks and SERV assessment. This is not a payment receipt.'}</p></div><button className="btn-outline" disabled={verification==='checking'} onClick={verifyAttestation}>{verification==='checking'?'Checking…':verification==='verified'?'Verify again':verification==='invalid'?'Retry verification':'Verify signature'}</button></div>}
             <div className="audit-export"><span><Info size={17}/> Reports are not signed on-chain or merchant-verified.</span><button className="btn-dark" onClick={exportAudit}><Download size={16}/> Export JSON audit</button></div></>}

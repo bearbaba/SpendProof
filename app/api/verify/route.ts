@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyDecisionBundle, type DecisionBundle } from '../../../lib/attestation';
+import { recordDigest, verifyDecisionBundle, type DecisionBundle } from '../../../lib/attestation';
 import { readBoundedJson, BoundedBodyError } from '../../../lib/limited-json';
 
 export const runtime = 'nodejs';
@@ -34,9 +34,14 @@ export async function POST(req: NextRequest) {
   }
 
   const verification = verifyDecisionBundle(secret, data as DecisionBundle);
+  const policy=data.policy as {checks?:{id:string;detail:string;passed:boolean}[]}|null;
+  const graphCheck=Array.isArray(policy?.checks)?policy.checks.find(c=>c?.id==='countertrace_gate'):undefined;
+  const graphBound=graphCheck?graphCheck.passed===true && data.countertrace!==undefined && graphCheck.detail==='SHA-256 '+recordDigest(data.countertrace):data.countertrace===undefined;
+  const authentic=verification.authentic && graphBound;
   return reply({
-    ...verification,
-    assurance: verification.authentic
+    ...verification,authentic,documentIntact:verification.documentIntact&&graphBound,
+    ...(graphCheck?{countertraceBound:graphBound}:{ }),
+    assurance: authentic
       ? 'SpendProof signed this policy, reasoning assessment and purchase intent without any payment claim.'
       : 'Decision missing, modified, inconsistent or signed by another SpendProof server.',
     merchantVerified: false,
