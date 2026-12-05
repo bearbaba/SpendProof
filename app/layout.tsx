@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
- title: 'SpendProof — Review agent spending before money moves',
- description: 'Explore spend policy decisions and audit evidence before an AI agent pays. SERV Reasoning and Kite Passport are separately configured and require human authorization.',
+ title: 'SpendProof — Agent spending control',
+ description: 'Review spending requests, inspect COUNTERTRACE evidence and prepare a separately authorized Kite payment. No automatic transfers.',
  openGraph: {
   title: 'SpendProof — Evidence before agent payments',
   description: 'Try the no-wallet spend policy demo. See how SERV decisions and Kite Passport authorization can fit together without false payment claims.',

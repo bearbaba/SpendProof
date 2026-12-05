@@ -128,3 +128,6 @@ Run `npm run smoke:live` from a machine with internet access to check the **publ
 ## Deployment
 
 Public demo: https://spendproof.vercel.app/ (paid SERV remains disabled). Keep server-only credentials out of frontend code. Never expose local SERV acceptance credentials in Vercel without durable provider credit controls.
+
+### Workspace design
+The interface follows Review → Audit & verify → Kite handoff. The decision overview distinguishes live local preview, recorded checks, graph audit and signed review. Detailed controls, raw graph output and prior acceptance evidence are expandable. The public demo remains credential-free; it does not run a graph or make payments.

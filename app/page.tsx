@@ -122,7 +122,13 @@ export default function Page() {
   },[]);
 
   const policy = useMemo(()=>evaluate(proposal),[proposal]);
-  const passed = policy.checks.filter(c=>c.passed).length;
+  const displayedPolicy=report?.policy??policy;
+  const passed = displayedPolicy.checks.filter(c=>c.passed).length;
+  const graphDecision=report?.countertrace?.audit.decision;
+  const isBlocked=displayedPolicy.verdict==='BLOCK'||graphDecision==='BLOCK'||report?.serv?.recommendation==='DENY'||report?.serv?.risk==='high';
+  const reviewTitle=isBlocked?'Request blocked':graphDecision==='REVIEW'?'Evidence needs review':report?.attestation?'Signed review available':report?'Local review complete':'Ready to review';
+  const reviewDetail=isBlocked?'Resolve the failed controls before moving forward.':graphDecision==='REVIEW'?'COUNTERTRACE found evidence gaps. A signed risk review has not been issued.':report?.attestation?'Verify the signed record in Audit before the Kite handoff.':report?'Local checks are complete. Provider verification and human authorization are still required.':'Choose a sample or edit the request. Run a free check to create an audit.';
+  function navigate(next:Area){setArea(next);window.scrollTo({top:0,behavior:'instant'});}
   const handoffState = getHandoffState(report,proposal,verification,clockMs);
   const servApproved = handoffState==='READY' && report?.proposal.method==='GET';
   const catalogChecks = useMemo(()=>evaluateCatalogReview(proposal,catalogReview),[proposal,catalogReview]);
@@ -248,19 +254,19 @@ export default function Page() {
     link.click();URL.revokeObjectURL(link.href);
   }
 
-  return <div className="application">
+  return <div className="application premium-shell">
     <aside className="sidebar">
       <div className="brand"><BrandMark/><span>Spend<span className="brand-accent">Proof</span></span></div>
-      <div className="side-caption">AI PAYMENT INTELLIGENCE</div>
-      <div className="sidebar-nav">
-        <div className="nav-group-label">PLATFORM</div>
-        <button className={'nav-item '+(area==='workspace'?'selected':'')} onClick={()=>setArea('workspace')}><LayoutDashboard size={18}/> 01 · Review <ChevronRight className="nav-chevron" size={16}/></button>
-        <button className={'nav-item '+(area==='passport'?'selected':'')} onClick={()=>setArea('passport')}><Wallet size={18}/> 02 · Authorize <ChevronRight className="nav-chevron" size={16}/></button>
-        <button className={'nav-item '+(area==='audit'?'selected':'')} onClick={()=>setArea('audit')}><FileCheck2 size={18}/> 03 · Verify & audit <ChevronRight className="nav-chevron" size={16}/></button>
-        <div className="nav-group-label second">RESOURCES</div>
+      <div className="side-caption">AGENT SPENDING CONTROL</div>
+      <nav className="sidebar-nav" aria-label="Main navigation">
+        <div className="nav-group-label">WORKSPACE</div>
+        <button className={'nav-item '+(area==='workspace'?'selected':'')} aria-current={area==='workspace'?'page':undefined} onClick={()=>navigate('workspace')}><LayoutDashboard size={18}/> Review request <span className="nav-index">01</span></button>
+        <button className={'nav-item '+(area==='audit'?'selected':'')} aria-current={area==='audit'?'page':undefined} onClick={()=>navigate('audit')}><FileCheck2 size={18}/> Audit & verify <span className="nav-index">02</span></button>
+        <button className={'nav-item '+(area==='passport'?'selected':'')} aria-current={area==='passport'?'page':undefined} onClick={()=>navigate('passport')}><Wallet size={18}/> Kite handoff <span className="nav-index">03</span></button>
+        <div className="nav-group-label second">DEVELOPERS</div>
+        <a className="nav-item nav-link" target="_blank" rel="noreferrer" href="https://github.com/bearbaba/SpendProof/blob/main/docs/COUNTERTRACE.md"><Code2 size={18}/> Graph integration <ArrowUpRight className="nav-chevron" size={15}/></a>
         <a className="nav-item nav-link" target="_blank" rel="noreferrer" href="https://docs.gokite.ai/passport/payments"><BookOpen size={18}/> Kite documentation <ArrowUpRight className="nav-chevron" size={15}/></a>
-        <a className="nav-item nav-link" target="_blank" rel="noreferrer" href="https://www.openserv.ai/hackathon-2"><Globe2 size={18}/> Hackathon 02 <ArrowUpRight className="nav-chevron" size={15}/></a>
-      </div>
+      </nav>
       <div className="sidebar-bottom">
         <div className="system-box"><div className="system-head"><span className="pulse-dot"/> System integrity</div><strong>Policy engine ready</strong><span>{servMode==='live-enabled-unverified'?'SERV configured · not yet verified':servMode==='unknown'?'Checking server mode…':'SERV disabled · local policy only'}</span><span>{serverReviewCap!==null?'Server signing cap: '+usd(serverReviewCap)+' per purchase':'Server signing cap unavailable'}</span></div>
         <div className="side-profile"><BrandMark small/><div><strong>Builder workspace</strong><span>Hackathon 02 · public demo</span></div><span className="side-more">•••</span></div>
@@ -274,62 +280,20 @@ export default function Page() {
       </header>
 
       <div className="content">
-        <section className="hero">
-          <div className="hero-copy">
-            <div className="eyebrow"><span className="eyebrow-line"/> AGENT SPENDING, UNDER CONTROL</div>
-            <h1>Every payment deserves<br/><em>a reason.</em></h1>
-            <p>Review what your agent wants to buy, enforce strict spending limits, and create a clear audit trail <strong>before money moves.</strong></p>
-            <button className="hero-cta" onClick={openWorkspace}>Try the demo <ArrowRight size={18}/></button>
-          </div>
-          <div className="hero-visual" aria-hidden="true">
-            <div className="trace-top"><div className="trace-icon"><ShieldCheck size={22}/></div><div><span>SPENDING DECISION</span><strong>Review required</strong></div><span className="trace-circle">•••</span></div>
-            <div className="trace-flow"><div><span className="trace-number">01</span><span>Check spending policy</span><Check size={17}/></div><div><span className="trace-number">02</span><span>Analyze provider claims</span><Sparkles size={17}/></div><div className="trace-muted"><span className="trace-number">03</span><span>Approve in Kite Passport</span><LockKeyhole size={17}/></div></div>
-            <div className="trace-footer"><span><span className="mini-pulse"/> No automatic transfers</span><span className="trace-footer-brand">SP / 02</span></div>
-          </div>
+        <section className="workspace-masthead">
+          <div><div className="eyebrow"><span className="eyebrow-line"/> EVIDENCE BEFORE EXECUTION</div><h1>{area==='workspace'?'Review agent spending':area==='audit'?'Decision audit':'Kite authorization'}</h1><p>{area==='workspace'?'Know what an agent wants to buy, why it needs it, and whether it fits your policy.':area==='audit'?'Inspect the exact decision record and verify its integrity.':'Prepare a human-approved payment session. SpendProof never transfers funds.'}</p></div>
+          <div className="mode-status"><span className="mode-light"/><div><strong>{servMode==='live-enabled-unverified'?'Live review configured':servMode==='unknown'?'Checking status':'Free demo mode'}</strong><small>{countertraceMode==='configured-unverified'?'Graph configured · not yet verified':'No automatic transfers'}</small></div></div>
         </section>
-
-        <div className="demo-intro" role="note">
-          <div><span className="demo-intro-icon"><FlaskConical size={19}/></span><div><strong>Explore SpendProof without a wallet or API key</strong><p>Choose a sample request, run local guardrails, inspect the audit, then explore the separate Kite handoff. Illustrative providers are not payable merchants.</p></div></div>
-          <span className="demo-intro-badge">SAFE DEMO</span>
-        </div>
-        <nav className="journey" aria-label="Payment review workflow">
-          {([
-            {id:'workspace' as Area, number:'01', title:'Review', description:'Check proposal & limits', icon:<ClipboardCheck size={19}/>},
-            {id:'passport' as Area, number:'02', title:'Authorize', description:'Human-controlled Kite handoff', icon:<Fingerprint size={19}/>},
-            {id:'audit' as Area, number:'03', title:'Verify & audit', description:'Inspect signed decision & evidence', icon:<FileCheck2 size={19}/>},
-          ]).map(step=><button key={step.id} type="button" className={'journey-step'+(area===step.id?' active':'')} aria-current={area===step.id?'step':undefined} onClick={()=>setArea(step.id)}>
-            <span className="journey-icon">{step.icon}</span>
-            <span className="journey-copy"><small>STEP {step.number}</small><strong>{step.title}</strong><span>{step.description}</span></span>
-            <ArrowRight size={17} className="journey-arrow"/>
-          </button>)}
+        <nav className="compact-journey" aria-label="Review workflow">
+          {([{id:'workspace' as Area,n:'01',label:'Review',sub:'Request & limits'},{id:'audit' as Area,n:'02',label:'Verify',sub:'Audit & evidence'},{id:'passport' as Area,n:'03',label:'Authorize',sub:'Kite handoff'}]).map(step=><button key={step.id} className={area===step.id?'active':''} aria-current={area===step.id?'step':undefined} onClick={()=>navigate(step.id)}><span>{step.n}</span><div><strong>{step.label}</strong><small>{step.sub}</small></div><ChevronRight size={16}/></button>)}
         </nav>
-        <div className="stat-grid">
-          <div className="stat-card"><div className="stat-icon violet"><Shield size={19}/></div><div><span>Deterministic guardrails</span><strong>08 <small>checks</small></strong></div><span className="stat-foot">Always applied</span></div>
-          <div className="stat-card"><div className="stat-icon blue"><Fingerprint size={19}/></div><div><span>Human authorization</span><strong>Required</strong></div><span className="stat-foot">Kite Passport</span></div>
-          <div className="stat-card"><div className="stat-icon green"><ReceiptText size={19}/></div><div><span>Funds controlled by app</span><strong>$0.00</strong></div><span className="stat-foot">No custody</span></div>
-        </div>
-
-        <section className="live-proof" aria-label="Documented live x402 acceptance">
-          <div className="live-proof-header"><div className="live-proof-icon"><CheckCircle2 size={21}/></div><div><span className="live-proof-kicker">DOCUMENTED REAL-WORLD ACCEPTANCE · NOV 04, 2026</span><h3>0.01 USDC x402 payment — external Kite CLI</h3><p>A passkey-approved, limited Kite Passport session completed an IP402 GeoIP GET on Base. This is an operator-documented prior transaction, <strong>not a payment made by this website</strong>.</p></div></div>
-          <div className="live-proof-facts">
-            <span><small>NETWORK</small><strong>Base Mainnet</strong></span>
-            <span><small>AMOUNT</small><strong>0.01 USDC</strong></span>
-            <span><small>API RESULT</small><strong>HTTP 200</strong></span>
-            <span><small>WEB PAYMENT</small><strong>Not supported</strong></span>
-          </div>
-          <div className="live-proof-links">
-            <a href="https://basescan.org/tx/0xe3e247e6cc7f3cd740ed7cc814f7d39f39e21f38e1633de6677cfe68175921cd" target="_blank" rel="noopener noreferrer">View on BaseScan <ExternalLink size={15}/></a>
-            <a href="https://github.com/bearbaba/SpendProof/blob/main/docs/KITE_PAID_ACCEPTANCE.md" target="_blank" rel="noopener noreferrer">Read evidence & limits <ExternalLink size={15}/></a>
-          </div>
-          <p className="live-proof-caveat"><Info size={15}/> Explorer transaction details were supplied during operator acceptance; SpendProof has not independently fetched an RPC receipt. User-entered activity in the Verify flow remains unverified.</p>
-        </section>
-
+        {area==='workspace'&&<div className="quickstart" role="note"><div><FlaskConical size={19}/><span><strong>Explore SpendProof without a wallet or API key</strong><small>Pick a sample below. Illustrative providers are not payable merchants.</small></span></div><button className="btn-outline" onClick={()=>{selectCase('within');openWorkspace();}}>Try the demo <ArrowRight size={15}/></button></div>}
         {area==='workspace' && <>
-          <div className="section-head" id="decision-workspace"><div><div className="section-kicker">DECISION LAB</div><h2>Review an agent purchase</h2><p>Run reproducible checks against an explicit payment proposal.</p></div><span className="section-step">01 / 03 · Validate</span></div>
+          <div id="decision-workspace" className="workspace-anchor"/>
           <div className="workspace-grid">
             <section className="panel input-panel">
-              <div className="panel-header"><div className="panel-title"><span className="panel-icon"><ClipboardCheck size={19}/></span><div><h3>Payment request</h3><p>Define the task, supplier and spending limits.</p></div></div><span className="panel-label">INPUT</span></div>
-              <div className="preset-heading">TEST SCENARIOS <span>Illustrative fixtures, not live suppliers</span></div>
+              <div className="panel-header"><div className="panel-title"><span className="panel-icon"><ClipboardCheck size={19}/></span><div><h3>Purchase request</h3><p>Describe the purchase and set its limits.</p></div></div><span className="panel-label">INPUT</span></div>
+              <div className="preset-heading">START WITH A SAMPLE <span>Or edit the request below</span></div>
               <div className="preset-grid">
                 {(Object.entries(cases) as [CaseId,typeof cases[CaseId]][]).filter(([id])=>id!=='ip402').map(([id,entry])=><button key={id} className={'preset '+(caseId===id?'active':'')} onClick={()=>selectCase(id)}><span className="preset-top">{id==='within'?<CheckCircle2 size={16}/>:id==='over'?<ShieldAlert size={16}/>:<Info size={16}/>} {entry.label}</span><span>{entry.sub}</span></button>)}
               </div>
@@ -342,16 +306,17 @@ export default function Page() {
                 <button className="btn-outline" onClick={()=>selectCase('ip402')}>Load candidate <ArrowRight size={15}/></button>
               </div>
               {caseId==='ip402' && <div className="demo-mode-hint" role="note"><Info size={16}/><span>This real service candidate uses public example IP 8.8.8.8. Run <code>npm run inspect:ip402</code> locally to recheck the current HTTP 402 quote. The catalog, exact URL, fees and Base network still require manual review. No payment or SERV inference is initiated by choosing this example.</span></div>}
-              <div className="form-divider"/>
+              <div className="form-divider"/><div className="field-group-label">01 / Purchase details</div>
               <label className="field"><span>Task objective <b>*</b></span><textarea rows={3} value={proposal.task} maxLength={700} onChange={e=>update('task',e.target.value)} placeholder="What is the agent trying to accomplish?"/></label>
               <div className="field-row"><label className="field"><span>Provider name</span><input value={proposal.provider} maxLength={120} onChange={e=>update('provider',e.target.value)} placeholder="Provider"/></label><label className="field"><span>Request method</span><select value={proposal.method} onChange={e=>update('method',e.target.value as Proposal['method'])}><option>GET</option></select></label></div>
               <label className="field"><span>Paid API endpoint</span><input type="url" value={proposal.endpoint} maxLength={1000} onChange={e=>update('endpoint',e.target.value)} placeholder="https://..."/></label>
               <label className="field"><span>Supporting evidence URL</span><input type="url" value={proposal.evidenceUrl} maxLength={1000} onChange={e=>update('evidenceUrl',e.target.value)} placeholder="Link to pricing or merchant documentation"/></label>
+              <div className="field-group-label">02 / Spending limits</div>
               <div className="amount-fields">
                 {([['amountUsd','Proposed cost'],['budgetUsd','Task budget'],['perTxUsd','Per-tx limit'],['remainingUsd','Remaining budget']] as const).map(([id,name])=><label className="field" key={id}><span>{name}</span><div className="amount-input"><span>$</span><input type="number" min="0" max="100000" step="0.01" value={proposal[id]} onChange={e=>update(id,Number(e.target.value))}/><small>USD</small></div></label>)}
               </div>
               <label className="check-field"><input type="checkbox" checked={proposal.supportsX402} onChange={e=>update('supportsX402',e.target.checked)}/><span><strong>Provider claims x402 compatibility</strong><small>Check this only if you have a provider claim; it is not independent verification.</small></span></label>
-              <div className="demo-mode-hint"><ShieldCheck size={17}/><span><strong>COUNTERTRACE · Graph Sharding</strong><br/>{countertraceMode==='configured-unverified'?'A live graph audit must return ALLOW before the separate signed SERV risk review. Up to two billable calls; no payment execution.':countertraceMode==='configuration-required'?'Graph enabled but server configuration is incomplete. No signed review can be issued.':'Graph integration is off in this environment. Free local policy checks remain available.'}</span></div>
+              <details className="technical-note"><summary>COUNTERTRACE &amp; live analysis settings <ChevronRight size={15}/></summary><div className="demo-mode-hint"><ShieldCheck size={17}/><span><strong>COUNTERTRACE · Graph Sharding</strong><br/>{countertraceMode==='configured-unverified'?'A live graph audit must return ALLOW before the separate signed SERV risk review. Up to two billable calls; no payment execution.':countertraceMode==='configuration-required'?'Graph enabled but server configuration is incomplete. No signed review can be issued.':'Graph integration is off in this environment. Free local policy checks remain available.'}</span></div></details>
               {countertraceMode==='configured-unverified'&&<label className="check-field"><input type="checkbox" checked={ownerDeclared} disabled={busy} onChange={e=>{invalidatePendingAnalysis();setOwnerDeclared(e.target.checked);setReport(null);verificationNonce.current+=1;setVerification('idle');setKiteSafety({...defaultKiteSafety});}}/><span><strong>Owner authorization declaration</strong><small>I confirm the owner authorized this proposed request for review. This is user-declared, not independent identity verification or payment approval.</small></span></label>}
               <div className="form-actions">
                 <button className={servMode==='live-enabled-unverified'?'btn-outline':'btn-dark'} onClick={localCheck}><Play size={16}/> Run free policy check</button>
@@ -364,44 +329,46 @@ export default function Page() {
             </section>
 
             <section className="panel decision-panel">
-              <div className="panel-header"><div className="panel-title"><span className="panel-icon"><ShieldCheck size={19}/></span><div><h3>Decision intelligence</h3><p>Deterministic controls, independent of AI.</p></div></div><span className="panel-label">LOCAL POLICY PREVIEW</span></div>
-              <div className={'verdict '+(policy.verdict==='BLOCK'?'blocked':'review')}>
-                <div><div className="verdict-label"><span className={'verdict-dot '+(policy.verdict==='BLOCK'?'red':'amber')}/>{policy.verdict==='BLOCK'?'POLICY BLOCKED':'REVIEW REQUIRED'}</div><strong>{policy.verdict==='BLOCK'?'This request must not proceed.':'Local checks passed — not yet approved.'}</strong><p>{policy.verdict==='BLOCK'?'One or more spending controls failed. Fix the proposal before analysis.':'All local limits passed, but real provider checks and passkey approval are still outstanding.'}</p></div>
-                {policy.verdict==='BLOCK'?<ShieldAlert size={36}/>:<ShieldCheck size={36}/>}
+              <div className="panel-header"><div className="panel-title"><span className="panel-icon"><ShieldCheck size={19}/></span><div><h3>Decision overview</h3><p>{report?'Latest evaluation':'Live local preview · not an audit yet'}</p></div></div><span className="panel-label">{report?.countertrace?'GRAPH AUDIT':report?'RECORDED':'PREVIEW'}</span></div>
+              <div className={'verdict '+(isBlocked?'blocked':report?.attestation?'recorded':'review')} role="status">
+                <div><div className="verdict-label"><span className={'verdict-dot '+(isBlocked?'red':'amber')}/>{isBlocked?'BLOCKED':graphDecision==='REVIEW'?'REVIEW REQUIRED':report?.attestation?'SIGNED REVIEW':report?'REVIEW REQUIRED':'AWAITING REVIEW'}</div><strong>{reviewTitle}</strong><p>{reviewDetail}</p></div>
+                {isBlocked?<ShieldAlert size={34}/>:<ShieldCheck size={34}/>}
               </div>
-              <div className="checks-heading"><strong>Local safety checks</strong><span>{passed} of {policy.checks.length} passed · not payment approval</span></div>
-              <div className="checks-progress"><span style={{width:(passed/policy.checks.length*100)+'%'}}/></div>
-              <div className="checks-list">{policy.checks.map(c=><div className="check-row" key={c.id}><span className={'check-status '+(c.passed?'ok':'fail')}>{c.passed?<Check size={15}/>:<XCircle size={15}/>}</span><div><strong>{c.title}</strong><p>{c.detail}</p></div></div>)}</div>
-              <div className="decision-bottom"><div className="decision-cost"><span>Proposed charge</span><strong>{usd(proposal.amountUsd)}</strong></div><div className="decision-cost"><span>Task ceiling</span><strong>{usd(proposal.budgetUsd)}</strong></div><div className="decision-cost"><span>Funds transferred</span><strong>$0.00</strong></div></div>
+              <div className="decision-bottom overview-costs"><div className="decision-cost"><span>Proposed charge</span><strong>{usd(proposal.amountUsd)}</strong></div><div className="decision-cost"><span>Task ceiling</span><strong>{usd(proposal.budgetUsd)}</strong></div><div className="decision-cost"><span>Transferred by app</span><strong>$0.00</strong></div></div>
+              <div className="checks-heading"><strong>Policy checks</strong><span>{passed} of {displayedPolicy.checks.length} passed</span></div>
+              <div className="checks-progress"><span style={{width:(passed/displayedPolicy.checks.length*100)+'%'}}/></div>
+              <details className="control-details" open={isBlocked||undefined}><summary>Inspect all controls <ChevronRight size={15}/></summary><div className="checks-list">{displayedPolicy.checks.map(c=><div className="check-row" key={c.id}><span className={'check-status '+(c.passed?'ok':'fail')}>{c.passed?<Check size={15}/>:<XCircle size={15}/>}</span><div><strong>{c.title}</strong><p>{c.detail}</p></div></div>)}</div></details>
+              <div className="engine-stages"><div className="field-group-label">REVIEW PIPELINE</div><div><span className="engine-dot"><Shield size={15}/></span><div><strong>Local policy</strong><small>Deterministic spending controls</small></div><span className="stage-status">{isBlocked?'Check results':'Ready'}</span></div><div><span className="engine-dot"><Activity size={15}/></span><div><strong>COUNTERTRACE</strong><small>OpenServ Graph Sharding</small></div><span className="stage-status">{graphDecision??(countertraceMode==='configured-unverified'?'Configured':'Not run')}</span></div><div><span className="engine-dot"><Fingerprint size={15}/></span><div><strong>Kite Passport</strong><small>External passkey approval</small></div><span className="stage-status">{canHandoff?'Handoff ready':'Locked'}</span></div></div>
               {report && <div className="analysis-result">
-                <div className="analysis-result-head"><strong><Activity size={17}/> {report.mode==='serv-live'?'Live SERV analysis':'Local policy result'}</strong><button onClick={()=>setArea('audit')}>Audit details <ArrowRight size={15}/></button></div>
+                <div className="analysis-result-head"><strong><Activity size={17}/> {report.mode==='serv-live'?'Live SERV analysis':'Local policy result'}</strong><button onClick={()=>navigate('audit')}>Audit details <ArrowRight size={15}/></button></div>
                 {report.countertrace&&<div><strong>COUNTERTRACE: {report.countertrace.audit.decision}</strong><p>{report.countertrace.audit.unique_evidence_count} distinct submitted IDs · {report.countertrace.audit.remaining_budget} cents remaining · execution_authorized: false</p><p>{[...report.countertrace.audit.hard_block_flags,...report.countertrace.audit.review_flags].join(' · ')||'No policy flags returned. Not independent verification.'}</p></div>}
                 {report.serv?<><p>{report.serv.summary}</p><span className={'risk-pill risk-'+report.serv.risk}>{report.serv.risk.toUpperCase()} RISK</span>{report.serv.concerns.length>0&&<ul>{report.serv.concerns.map((x,i)=><li key={i}>{x}</li>)}</ul>}</>:<p>{report.countertrace?'Graph audit completed; no signed risk review or payment was issued.':report.policy.verdict==='BLOCK'?'Request blocked by deterministic guardrails. No SERV call or payment was performed.':'Policy check completed locally. No provider verification, SERV call or payment was performed.'}</p>}
               </div>}
             </section>
           </div>
           <div className="next-step">
-            <div className="next-icon"><Wallet size={21}/></div><div><strong>Ready for the next step?</strong><p>Passing policy checks does not authorize spending. Review the Kite Passport session handoff.</p></div><button onClick={()=>setArea('passport')}>Open Kite handoff <ArrowRight size={17}/></button>
+            <div className="next-icon"><FileCheck2 size={21}/></div><div><strong>{report?'Inspect your decision record':'Start with a free review'}</strong><p>{report?'Verify the signed record when available. No review is payment approval.':'Run the local policy check to generate an exportable audit.'}</p></div><button onClick={()=>report?navigate('audit'):localCheck()}>{report?'Open audit':'Run policy check'} <ArrowRight size={17}/></button>
           </div>
         </>}
 
         {area==='audit' && <>
-          <div className="section-head"><div><div className="section-kicker">REPRODUCIBLE EVIDENCE</div><h2>Verify & audit</h2><p>Verify the signed decision, inspect the evidence and export a record. A signature is not proof of payment.</p></div><span className="section-step">03 / 03 · Verify</span></div>
+          <div className="section-head"><div><div className="section-kicker">REPRODUCIBLE EVIDENCE</div><h2>Verify & audit</h2><p>Verify the signed decision, inspect the evidence and export a record. A signature is not proof of payment.</p></div><span className="section-step">02 / 03 · Verify</span></div>
           <section className="panel audit-panel">
             <div className="panel-header"><div className="panel-title"><span className="panel-icon"><FileCheck2 size={19}/></span><div><h3>Latest evaluation</h3><p>Saved only in this browser tab until export.</p></div></div><span className="panel-label">LOCAL SESSION</span></div>
-            {!report?<div className="empty-state"><div className="empty-icon"><Activity size={25}/></div><h3>No audit recorded yet</h3><p>Run a local policy check or a live SERV analysis in the workspace to create an audit.</p><button className="btn-dark" onClick={()=>setArea('workspace')}>Go to workspace <ArrowRight size={16}/></button></div>:
-            <><div className="audit-summary"><div><span>FINAL POLICY STATUS</span><strong className={report.policy.verdict==='BLOCK'?'text-red':'text-amber'}>{report.policy.verdict}</strong></div><div><span>EXECUTION</span><strong>NOT EXECUTED</strong></div><div><span>ANALYSIS TYPE</span><strong>{report.mode==='serv-live'?'LIVE SERV':'LOCAL POLICY'}</strong></div><div><span>EVALUATED</span><strong>{new Date(report.createdAt).toLocaleString()}</strong></div></div>
+            {!report?<div className="empty-state"><div className="empty-icon"><Activity size={25}/></div><h3>No audit recorded yet</h3><p>Run a local policy check or a live SERV analysis in the workspace to create an audit.</p><button className="btn-dark" onClick={()=>navigate('workspace')}>Go to workspace <ArrowRight size={16}/></button></div>:
+            <><div className="audit-summary"><div><span>FINAL POLICY STATUS</span><strong className={report.policy.verdict==='BLOCK'?'text-red':'text-amber'}>{report.policy.verdict}</strong></div><div><span>EXECUTION</span><strong>NOT EXECUTED</strong></div><div><span>ANALYSIS TYPE</span><strong>{report.countertrace?'GRAPH AUDIT':report.mode==='serv-live'?'LIVE SERV':'LOCAL POLICY'}</strong></div><div><span>EVALUATED</span><strong>{new Date(report.createdAt).toLocaleString()}</strong></div></div>
             <div className="audit-section-title">Control-by-control evidence</div>
             <div className="audit-records">{report.policy.checks.map((c,i)=><div key={c.id}><span className="record-number">{String(i+1).padStart(2,'0')}</span><Dot ok={c.passed}/><div><strong>{c.title}</strong><p>{c.detail}</p></div><span className={c.passed?'record-passed':'record-blocked'}>{c.passed?'PASS':'FAIL'}</span></div>)}</div>
-            {report.countertrace&&<div className="serv-audit"><div className="audit-section-title">COUNTERTRACE · {report.countertrace.audit.decision}</div><p>Graph model: {report.countertrace.model} · Response: {report.countertrace.responseId}</p><p>Execution authorized: false · Evidence is submitted, not verified. The graph digest is included in a signed policy only if the separate risk review is issued.</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{JSON.stringify(report.countertrace.audit,null,2)}</pre></div>}
+            {report.countertrace&&<div className="serv-audit"><div className="audit-section-title">COUNTERTRACE · {report.countertrace.audit.decision}</div><p>Graph model: {report.countertrace.model} · Response: {report.countertrace.responseId}</p><p>Execution authorized: false · Evidence is submitted, not verified. The graph digest is included in a signed policy only if the separate risk review is issued.</p><details className="technical-note"><summary>Raw graph audit JSON <ChevronRight size={15}/></summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{JSON.stringify(report.countertrace.audit,null,2)}</pre></details></div>}
             {report.serv && <div className="serv-audit"><div className="audit-section-title">SERV Reasoning assessment · {report.model||'configured model'}</div><p>{report.serv.summary}</p><strong>Evidence gaps</strong><ul>{report.serv.evidenceGaps.length?report.serv.evidenceGaps.map((x,i)=><li key={i}>{x}</li>):<li>Provider verification still requires an external source.</li>}</ul></div>}
             {report.attestation && <div className="signed-proof"><div><strong><ShieldCheck size={16}/> Server-signed decision</strong><p>{verification==='verified'?'Purchase, policy and SERV assessment verified · no payment verified':verification==='invalid'?'Verification failed · this decision is not authenticated':'HMAC-SHA256 binds the purchase intent, policy checks and SERV assessment. This is not a payment receipt.'}</p></div><button className="btn-outline" disabled={verification==='checking'} onClick={verifyAttestation}>{verification==='checking'?'Checking…':verification==='verified'?'Verify again':verification==='invalid'?'Retry verification':'Verify signature'}</button></div>}
             <div className="audit-export"><span><Info size={17}/> Reports are not signed on-chain or merchant-verified.</span><button className="btn-dark" onClick={exportAudit}><Download size={16}/> Export JSON audit</button></div></>}
           </section>
+          <div className="next-step"><div className="next-icon"><Fingerprint size={21}/></div><div><strong>{servApproved?'Signed review verified':'Kite handoff remains gated'}</strong><p>{servApproved?'Continue with independent catalog checks and passkey authorization.':'You may inspect the external process, but payment commands remain locked until all gates pass.'}</p></div><button onClick={()=>navigate('passport')}>Inspect Kite handoff <ArrowRight size={17}/></button></div>
         </>}
 
         {area==='passport' && <>
-          <div className="section-head"><div><div className="section-kicker">HUMAN-IN-THE-LOOP</div><h2>Kite Passport handoff</h2><p>Inspect the real provider, obtain SERV assessment and explicitly approve a bounded Kite spending session.</p></div><span className="section-step">02 / 03 · Authorize</span></div>
+          <div className="section-head"><div><div className="section-kicker">HUMAN-IN-THE-LOOP</div><h2>Kite Passport handoff</h2><p>Inspect the real provider, obtain SERV assessment and explicitly approve a bounded Kite spending session.</p></div><span className="section-step">03 / 03 · Authorize</span></div>
           <div className="handoff-banner"><div className="handoff-badge"><Fingerprint size={24}/></div><div><h3>No payment is initiated by this browser.</h3><p>Kite currently exposes the approved flow through its CLI and agent skills. No public HTTP API is documented, so SpendProof generates commands instead of pretending to complete an x402 purchase. <a href="https://docs.gokite.ai/api-reference" target="_blank" rel="noreferrer">View the official API status <ExternalLink size={13}/></a></p></div></div>
           <section className="panel handoff-panel">
             <div className="panel-header"><div className="panel-title"><span className="panel-icon"><Code2 size={19}/></span><div><h3>Verified workflow, not automatic payment</h3><p>Copy the commands into your authenticated Kite-enabled terminal.</p></div></div><span className="panel-label">EXTERNAL CLI</span></div>
@@ -421,9 +388,9 @@ export default function Page() {
               <label className="check-field"><input type="checkbox" disabled={!canCreateSession} checked={kiteSafety.activeSessionConfirmed} onChange={e=>setKiteSafety(v=>({...v,activeSessionConfirmed:e.target.checked}))}/><span><strong>I approved the exact session with my passkey, selected it in the CLI, and just confirmed it is active.</strong><small>Do this only after running the generated session commands. Check again immediately before payment; a session may expire at any time.</small></span></label>
             </div>
             {!canHandoff && <div className="blocked-alert"><ShieldAlert size={17}/> Payment execution stays locked until a signed SERV review, matching catalog, reviewed allowance, and a manually confirmed active passkey-approved session. Discovery and inspection remain available.</div>}
-            <div className="handoff-integrity" role="status"><div><ShieldCheck size={18}/><div><strong>{handoffState==='READY'?'Fresh signed SERV review verified':handoffState==='SIGNATURE_UNVERIFIED'?'Verify your SERV decision before a payment handoff':handoffState==='REVIEW_EXPIRED'?'SERV review expired — run a new analysis':handoffState==='REQUEST_CHANGED'?'Purchase changed — run a new SERV analysis':handoffState==='DENIED'?'SERV assessment declined this payment':'Live SERV assessment required'}</strong><p>{handoffState==='READY'?'The server authenticated the signed intent, full policy and SERV explanation. This does not authenticate the merchant or execute a payment.':handoffState==='REVIEW_EXPIRED'?'Reviews can authorize a new handoff for 10 minutes only. Historical signatures remain viewable in Audit Trail.':'Open Audit Trail and verify the complete signed record, then return here. A local check is not a SERV approval.'}</p></div></div>{report?.attestation && handoffState!=='READY' && <button className="btn-outline" onClick={()=>setArea('audit')}>Open audit verification</button>}</div>
+            <div className="handoff-integrity" role="status"><div><ShieldCheck size={18}/><div><strong>{handoffState==='READY'?'Fresh signed SERV review verified':handoffState==='SIGNATURE_UNVERIFIED'?'Verify your SERV decision before a payment handoff':handoffState==='REVIEW_EXPIRED'?'SERV review expired — run a new analysis':handoffState==='REQUEST_CHANGED'?'Purchase changed — run a new SERV analysis':handoffState==='DENIED'?'SERV assessment declined this payment':'Live SERV assessment required'}</strong><p>{handoffState==='READY'?'The server authenticated the signed intent, full policy and SERV explanation. This does not authenticate the merchant or execute a payment.':handoffState==='REVIEW_EXPIRED'?'Reviews can authorize a new handoff for 10 minutes only. Historical signatures remain viewable in Audit Trail.':'Open Audit Trail and verify the complete signed record, then return here. A local check is not a SERV approval.'}</p></div></div>{report?.attestation && handoffState!=='READY' && <button className="btn-outline" onClick={()=>navigate('audit')}>Open audit verification</button>}</div>
             <div className="command-list">{commands.map((c,i)=><div className="command-block" key={c.id}><div className="command-title"><span className="command-index">{i+1}</span><div><strong>{c.title}</strong><p>{c.description}</p></div><span className="command-state">{c.stage}</span></div><div className={'terminal '+(c.command===null?'disabled':'')}><code>{c.command??'Locked until the relevant review and authorization requirements are satisfied.'}</code><button disabled={c.command===null} title={'Copy '+c.title} onClick={()=>copy(c.command??'',c.id)}>{copied===c.id?<Check size={17}/>:<Copy size={17}/>}</button></div></div>)}</div>
-            <section className="receipt-review" aria-labelledby="receipt-review-title">
+            <details className="receipt-disclosure"><summary>Optional · Reconcile external payment evidence <ChevronRight size={15}/></summary><section className="receipt-review" aria-labelledby="receipt-review-title">
               <div className="receipt-review-header">
                 <div><div className="section-kicker">OPTIONAL EVIDENCE</div><h3 id="receipt-review-title">Reconcile Kite activity</h3><p>After executing a real transaction outside SpendProof, compare the reported session, service, price and activity ID. No live Kite API is called here.</p></div>
                 <span className="receipt-origin">USER-ENTERED · NOT VERIFIED</span>
@@ -444,12 +411,26 @@ export default function Page() {
                 <p>{reconciliation.outcome==='MATCHED_UNVERIFIED'?'The manually entered details match the proposed purchase. Only Passport and an independent settlement check can confirm the payment.':reconciliation.outcome==='MISMATCH'?'Compare the service, URL, amount, status and activity reference with the actual Kite output. Do not claim success.':'Complete this optional section only after an actual Kite request. SpendProof never pretends a transaction happened.'}</p>
                 {reconciliation.checks.length>0 && <div className="receipt-checks">{reconciliation.checks.map(c=><span key={c.id} className={c.passed?'receipt-pass':'receipt-fail'}>{c.passed?<Check size={13}/>:<XCircle size={13}/>} {c.title}</span>)}</div>}
               </div>
-            </section>
+            </section></details>
             {notifications && <div className="alert-error" role="alert">{notifications}</div>}
             <div className="handoff-footer"><span><ShieldCheck size={18}/> Manual guidance only. Kite Passport enforces the actual session and allowance; SpendProof never executes payments.</span><a href="https://agentpassport.ai/dashboard" target="_blank" rel="noreferrer">Open Passport dashboard <ArrowUpRight size={16}/></a></div>
           </section>
         </>}
 
+        <details className="product-evidence"><summary><span><ReceiptText size={17}/> Prior real-world acceptance &amp; technical evidence</span><ChevronRight size={16}/></summary>        <section className="live-proof" aria-label="Documented live x402 acceptance">
+          <div className="live-proof-header"><div className="live-proof-icon"><CheckCircle2 size={21}/></div><div><span className="live-proof-kicker">DOCUMENTED REAL-WORLD ACCEPTANCE · NOV 04, 2026</span><h3>0.01 USDC x402 payment — external Kite CLI</h3><p>A passkey-approved, limited Kite Passport session completed an IP402 GeoIP GET on Base. This is an operator-documented prior transaction, <strong>not a payment made by this website</strong>.</p></div></div>
+          <div className="live-proof-facts">
+            <span><small>NETWORK</small><strong>Base Mainnet</strong></span>
+            <span><small>AMOUNT</small><strong>0.01 USDC</strong></span>
+            <span><small>API RESULT</small><strong>HTTP 200</strong></span>
+            <span><small>WEB PAYMENT</small><strong>Not supported</strong></span>
+          </div>
+          <div className="live-proof-links">
+            <a href="https://basescan.org/tx/0xe3e247e6cc7f3cd740ed7cc814f7d39f39e21f38e1633de6677cfe68175921cd" target="_blank" rel="noopener noreferrer">View on BaseScan <ExternalLink size={15}/></a>
+            <a href="https://github.com/bearbaba/SpendProof/blob/main/docs/KITE_PAID_ACCEPTANCE.md" target="_blank" rel="noopener noreferrer">Read evidence & limits <ExternalLink size={15}/></a>
+          </div>
+          <p className="live-proof-caveat"><Info size={15}/> Explorer transaction details were supplied during operator acceptance; SpendProof has not independently fetched an RPC receipt. User-entered activity in the Verify flow remains unverified.</p>
+        </section></details>
         <footer className="footer"><span><BrandMark small/> SpendProof <i>·</i> Built for OpenServ Hackathon 02</span><span>No automatic transfers <span className="footer-dot"/> Evidence before execution</span></footer>
       </div>
     </main>
