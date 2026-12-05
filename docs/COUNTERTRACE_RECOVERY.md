@@ -15,3 +15,6 @@ As reported by the browser session on 2026-12-05 UTC: graph `gr_f0ecc2bb3d162129
 5. Verify graph identity, API input mapping, actual response IDs and signature binding. Keep paid public execution disabled. Do not claim live graph integration based on offline tests.
 
 Budget: this reference and its tests spend zero OpenServ credits. No additional browser session or regeneration is needed for offline CI.
+
+## Production release guard
+The local compiled-app and deployed public HTTP smoke checks explicitly require `countertraceMode: disabled` as well as `servMode: disabled`. The local smoke process pins both flags to false. A public configuration drift fails the status check before the script attempts POST requests. This is a release safety check, not live graph acceptance. Keep the graph disabled until its saved source, fixtures, and protected API acceptance are verified.

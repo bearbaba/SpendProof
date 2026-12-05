@@ -14,6 +14,7 @@ const sentinel='DO_NOT_EXPOSE_THIS_FAKE_SERV_TEST_KEY';
 const env={
   ...process.env,
   SPENDPROOF_ENABLE_LIVE_SERV:'false',
+  SPENDPROOF_ENABLE_COUNTERTRACE:'false',
   SPENDPROOF_AUDIT_SECRET:testSecret,
   SPENDPROOF_ACCESS_CODE:'this-is-a-fake-local-test-access-code',
   SERV_REASONING_API_KEY:sentinel,
@@ -75,6 +76,7 @@ try {
   const statusJson=await status.json();
   assert(status.status===200,'Status endpoint must respond 200');
   assert(statusJson.servMode==='disabled','Paid SERV inference must default off');
+  assert(statusJson.countertraceMode==='disabled','Paid graph inference must default off');
   assert(statusJson.serverReviewMaxUsd===1,'Server-owned default review cap should be 1 USDC');
   assert(statusJson.paymentExecution==='not-available-in-app','Kite payments must be outside the app');
   assert(status.headers.get('cache-control')?.includes('no-store'),'Status must be no-store');
