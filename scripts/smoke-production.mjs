@@ -124,6 +124,20 @@ try {
     'Changed SERV evidence must never verify');
   console.log('PASS: altered reasoning fails production HMAC verification');
 
+  // A signed graph policy must bind the exact accompanying graph receipt.
+  const countertrace={model:'gr_mock',responseId:'resp_test',input:{case_id:'test'},audit:{decision:'ALLOW',execution_authorized:false}};
+  const graphPolicy={...policy,checks:[...policy.checks,{id:'countertrace_gate',passed:true,detail:'SHA-256 '+digest(countertrace)}]};
+  const graphPayload={...payload,policyDigest:digest(graphPolicy)};
+  const graphAttestation={...attestation,payload:graphPayload,signature:createHmac('sha256',testSecret).update(JSON.stringify(graphPayload)).digest('hex')};
+  const graphBundle={...signed,policy:graphPolicy,attestation:graphAttestation,countertrace};
+  const graphVerified=await post('/api/verify',graphBundle);
+  assert(graphVerified.json.authentic===true && graphVerified.json.countertraceBound===true,'Exact graph receipt must verify');
+  const graphMissing=await post('/api/verify',{...graphBundle,countertrace:undefined});
+  assert(graphMissing.json.authentic===false,'Omitting graph receipt must invalidate verification');
+  const graphTampered=await post('/api/verify',{...graphBundle,countertrace:{...countertrace,audit:{decision:'BLOCK',execution_authorized:true}}});
+  assert(graphTampered.json.authentic===false,'Changing graph receipt must invalidate verification');
+  console.log('PASS: graph receipt binding rejects omission and tampering');
+
   // Chunked request deliberately has no Content-Length header.
   // The API must reject it by counting actual body bytes.
   const oversizedText=JSON.stringify({

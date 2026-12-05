@@ -91,6 +91,9 @@ export async function POST(req: NextRequest) {
         ...(outcome.upstreamStatus?{upstreamStatus:outcome.upstreamStatus}:{}),
       },outcome.status);
     }
+    if(countertrace && Buffer.byteLength(JSON.stringify({attestation:outcome.data.attestation,proposal,policy:outcome.data.policy,serv:outcome.data.serv,countertrace}),'utf8')>18_000){
+      return respond({code:'GRAPH_BUNDLE_TOO_LARGE',error:'The graph audit exceeds the verification limit. No signed review was returned.'},502);
+    }
     return respond({...outcome.data,...(countertrace?{countertrace}:{})});
   }finally{
     gate.release();

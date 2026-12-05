@@ -16,12 +16,12 @@ export async function POST(req: NextRequest) {
   let body: unknown;
   try {
     // Enforce the size of the actual incoming bytes, not only Content-Length.
-    body = await readBoundedJson(req, 32_000);
+    body = await readBoundedJson(req, 18_000);
   } catch(error) {
     const status=error instanceof BoundedBodyError?error.status:400;
     return reply({
       authentic:false,
-      error:status===413?'Decision bundle exceeds the 32 KB limit.':'Malformed decision bundle JSON.',
+      error:status===413?'Decision bundle exceeds the 18 KB limit.':'Malformed decision bundle JSON.',
     }, status);
   }
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
