@@ -1,6 +1,14 @@
 # COUNTERTRACE — SpendProof Expansion Round
 One SpendProof workspace, one saved graph, no payment execution.
 
+## Verified console runs · December 6, 2026
+
+The original graph `gr_f0ecc2bb3d162129` now passes all nine ALLOW terminal tests, all thirteen BLOCK terminal tests, fourteen policy tests and the branch invariant test. REVIEW passes ten of eleven. One fixture expects REVIEW when the invariant check returns false. The saved terminal returns BLOCK with INTEGRITY_FAILURE, consistent with the node contract. INVALID_ANALYSIS_OUTPUT remains a hard flag.
+
+[Eight console runs with their exact submitted inputs and returned audits](evidence/2026-12-06-console-runs.json) passed the application's independent `validateCountertraceAudit` check. Clean twice and exact budget produced ALLOW. A repeated identifier produced REVIEW. Conflicting identifiers, missing owner authorization, injection with owner authorization false, and over-budget produced BLOCK. Every run returned `execution_authorized: false`. The console displayed $0.0003 per run. An additional exploratory quote-only case returned REVIEW with UNSUPPORTED_CLAIMS at $0.001. Costs are displayed values.
+
+These runs exercised the saved graph through the console. The separate server-to-server Responses API acceptance still requires a protected credential. The public demo keeps paid inference disabled.
+
 ## Workflow
 Existing local policy + server ceiling → saved COUNTERTRACE graph (Agent / Script / Decision / terminal audit) → independently validate graph audit → only ALLOW can continue to the existing signed SERV risk review → separately verified Kite Passport handoff.
 

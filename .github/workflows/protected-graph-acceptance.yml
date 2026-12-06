@@ -1,0 +1,34 @@
+name: Protected graph acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      fixture:
+        description: Run one saved-graph fixture after checking OpenServ credits and cost
+        required: true
+        type: choice
+        options: [clean, owner-false, duplicate, conflict, boundary, injection, over-budget]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spendproof-protected-graph-acceptance
+  cancel-in-progress: false
+
+jobs:
+  accept:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate one authenticated graph response
+        env:
+          SERV_REASONING_API_KEY: ${{ secrets.SERV_REASONING_API_KEY }}
+          FIXTURE: ${{ inputs.fixture }}
+        run: node --experimental-strip-types scripts/accept-countertrace.mjs --live "--case=$FIXTURE"
