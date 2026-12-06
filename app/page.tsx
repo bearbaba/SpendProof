@@ -1,5 +1,6 @@
 'use client';
 
+import { GraphEvidence } from './graph-evidence';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2,
@@ -287,6 +288,7 @@ export default function Page() {
         <nav className="compact-journey" aria-label="Review workflow">
           {([{id:'workspace' as Area,n:'01',label:'Review',sub:'Request & limits'},{id:'audit' as Area,n:'02',label:'Verify',sub:'Audit & evidence'},{id:'passport' as Area,n:'03',label:'Authorize',sub:'Kite handoff'}]).map(step=><button key={step.id} className={area===step.id?'active':''} aria-current={area===step.id?'step':undefined} onClick={()=>navigate(step.id)}><span>{step.n}</span><div><strong>{step.label}</strong><small>{step.sub}</small></div><ChevronRight size={16}/></button>)}
         </nav>
+        {area==='workspace' && <GraphEvidence/>}
         {area==='workspace'&&<div className="quickstart" role="note"><div><FlaskConical size={19}/><span><strong>Explore SpendProof without a wallet or API key</strong><small>Pick a sample below. Illustrative providers are not payable merchants.</small></span></div><button className="btn-outline" onClick={()=>{selectCase('within');openWorkspace();}}>Try the demo <ArrowRight size={15}/></button></div>}
         {area==='workspace' && <>
           <div id="decision-workspace" className="workspace-anchor"/>
