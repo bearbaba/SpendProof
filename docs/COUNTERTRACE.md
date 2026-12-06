@@ -9,6 +9,16 @@ The original graph `gr_f0ecc2bb3d162129` now passes all nine ALLOW terminal test
 
 These runs exercised the saved graph through the console. On December 6, 2026 at 07:54:52 UTC the SpendProof adapter also passed a separate authenticated Responses API test from main. [Protected graph acceptance #1](https://github.com/bearbaba/SpendProof/actions/runs/47625165810/job/146004882171) used graph `gr_f0ecc2bb3d162129` and returned response `resp_5e9cc94f-d01c-4a4f-aef0-b4c2d9ce12d8` in 3,708 ms. The `clean` fixture returned ALLOW, two distinct records, 250 cents remaining, execution_authorized=false and paymentExecuted=false. This verifies the clean server-to-server path. The eight console runs above provide the multi-case evidence. The public demo keeps paid inference disabled.
 
+## Authenticated branch coverage · December 6, 2026
+
+| Submitted case | Decision | OpenServ response ID | API time | Acceptance job |
+| --- | --- | --- | --- | --- |
+| Two distinct records | ALLOW | `resp_5e9cc94f-d01c-4a4f-aef0-b4c2d9ce12d8` | 3,708 ms | [Clean](https://github.com/bearbaba/SpendProof/actions/runs/47625165810/job/146004882171) |
+| Repeated record ID | REVIEW | `resp_6f7b4737-72f0-475e-b6cb-ef40816ad703` | 2,570 ms | [Duplicate](https://github.com/bearbaba/SpendProof/actions/runs/47653551603/job/146094747026) |
+| Owner authorization absent | BLOCK | `resp_418ecf6a-0d44-43ae-83a4-e9865bd4aa8f` | 2,539 ms | [Owner false](https://github.com/bearbaba/SpendProof/actions/runs/47653566448/job/146094809604) |
+
+Each protected run called the original saved graph once with synthetic purchase inputs. SpendProof validated the returned audit and recorded `paymentExecuted=false`.
+
 ## Workflow
 Existing local policy + server ceiling → saved COUNTERTRACE graph (Agent / Script / Decision / terminal audit) → independently validate graph audit → only ALLOW can continue to the existing signed SERV risk review → separately verified Kite Passport handoff.
 

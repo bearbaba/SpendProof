@@ -14,6 +14,8 @@ Open [SpendProof](https://spendproof.vercel.app/) on a phone or desktop. A revie
 2. **Verify.** Open **Audit & verify** and select **Export JSON audit**. The public report identifies its mode as `local-policy` and records `paymentExecuted: false`. A protected live review additionally carries a server signature for verification.
 3. **Authorize.** Open **Kite handoff**. Inspect the prerequisites and locked command. A local review leaves the external payment command disabled.
 
+On December 6, 2026 the public site passed a Chromium walkthrough at 1440 × 900 and at an emulated mobile viewport of 390 × 844. On both, the free review opened an audit marked `NOT EXECUTED`. Inspecting the Kite handoff showed the session confirmation disabled and payment execution locked.
+
 COUNTERTRACE is the saved OpenServ graph inside SpendProof’s protected review path. Its evidence agent examines submitted records, code checks the spending policy, and a decision routes the case to an ALLOW, REVIEW or BLOCK audit. The public walkthrough exercises the local path. [Saved graph and API acceptance status](docs/COUNTERTRACE.md) · [Graph recovery record](docs/COUNTERTRACE_RECOVERY.md)
 
 ## Real Kite x402 payment acceptance — November 4, 2026
@@ -24,7 +26,7 @@ COUNTERTRACE is the saved OpenServ graph inside SpendProof’s protected review 
 
 ## Expansion Round — COUNTERTRACE integration
 
-SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate in the existing live purchase review. The saved graph is called through the SERV Responses API; independent local checks reject inconsistent decisions, counters, flags, evidence references and any execution authorization. Only a validated ALLOW can advance to the existing separately signed SERV risk review. Neither authorizes payment. The public demo remains free and paid graph execution is off by default. See [integration and acceptance checklist](docs/COUNTERTRACE.md). The SpendProof adapter passed its first authenticated clean-case API check on December 6, 2026. The saved graph returned ALLOW with two distinct records and execution_authorized=false. [Protected graph acceptance #1](https://github.com/bearbaba/SpendProof/actions/runs/47625165810/job/146004882171).
+SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate in the existing live purchase review. The saved graph is called through the SERV Responses API; independent local checks reject inconsistent decisions, counters, flags, evidence references and any execution authorization. Only a validated ALLOW can advance to the existing separately signed SERV risk review. Neither authorizes payment. The public demo remains free and paid graph execution is off by default. See [integration and acceptance checklist](docs/COUNTERTRACE.md). Three authenticated calls from the SpendProof adapter on December 6, 2026 covered all three outcomes: two distinct records returned ALLOW, a duplicate record returned REVIEW, and missing owner authorization returned BLOCK. [Response IDs, timings and GitHub Actions logs](docs/COUNTERTRACE.md#authenticated-branch-coverage--december-6-2026).
 
 ## Current scope
 
