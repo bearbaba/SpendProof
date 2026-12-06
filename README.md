@@ -24,7 +24,7 @@ COUNTERTRACE is the saved OpenServ graph inside SpendProof’s protected review 
 
 ## Expansion Round — COUNTERTRACE integration
 
-SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate in the existing live purchase review. The saved graph is called through the SERV Responses API; independent local checks reject inconsistent decisions, counters, flags, evidence references and any execution authorization. Only a validated ALLOW can advance to the existing separately signed SERV risk review. Neither authorizes payment. The public demo remains free and paid graph execution is off by default. See [integration and acceptance checklist](docs/COUNTERTRACE.md). Live API acceptance is required before claiming a successful deployment.
+SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate in the existing live purchase review. The saved graph is called through the SERV Responses API; independent local checks reject inconsistent decisions, counters, flags, evidence references and any execution authorization. Only a validated ALLOW can advance to the existing separately signed SERV risk review. Neither authorizes payment. The public demo remains free and paid graph execution is off by default. See [integration and acceptance checklist](docs/COUNTERTRACE.md). The SpendProof adapter passed its first authenticated clean-case API check on December 6, 2026. The saved graph returned ALLOW with two distinct records and execution_authorized=false. [Protected graph acceptance #1](https://github.com/bearbaba/SpendProof/actions/runs/47625165810/job/146004882171).
 
 ## Current scope
 
