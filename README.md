@@ -4,6 +4,16 @@
 
 SpendProof evaluates whether an AI agent's proposed API purchase is within explicit spending constraints and has enough evidence to proceed. It never represents a proposed or simulated charge as an executed payment.
 
+## Try the Expansion Round demo
+
+Open [SpendProof](https://spendproof.vercel.app/) on a phone or desktop. A reviewer can complete this walkthrough without a wallet or API key.
+
+1. **Review.** Choose **Try the demo** and **Run free policy check**. Inspect the recorded decision for the sample purchase. Select **Over spending cap** and run the check again to see which limit failed.
+2. **Verify.** Open **Audit & verify** and select **Export JSON audit**. The public report identifies its mode as `local-policy` and records `paymentExecuted: false`. A protected live review additionally carries a server signature for verification.
+3. **Authorize.** Open **Kite handoff**. Inspect the prerequisites and locked command. A local review leaves the external payment command disabled.
+
+COUNTERTRACE is the saved OpenServ graph inside SpendProof’s protected review path. Its evidence agent examines submitted records, code checks the spending policy, and a decision routes the case to an ALLOW, REVIEW or BLOCK audit. The public walkthrough exercises the local path. [Saved graph and API acceptance status](docs/COUNTERTRACE.md) · [Graph recovery record](docs/COUNTERTRACE_RECOVERY.md)
+
 ## Real Kite x402 payment acceptance — November 4, 2026
 
 **Operator-observed real payment PASS:** after a fresh SERV-signed review (medium / REVIEW, verified HMAC and tamper rejection) and a passkey-approved dedicated Passport session limited to 0.01 USD per transaction and total, the builder executed **one external Kite CLI x402 GET** for IP402 on Base. Kite reported HTTP **200**, a successful x402 payment response, a real GeoIP JSON result, 0.01 USDC spent, and a `completed` payment event. Kite-reported Base USDC balance changed from 0.978938 to 0.968938. The transaction hash is [`0xe3e247e6cc7f3cd740ed7cc814f7d39f39e21f38e1633de6677cfe68175921cd`](https://basescan.org/tx/0xe3e247e6cc7f3cd740ed7cc814f7d39f39e21f38e1633de6677cfe68175921cd).
