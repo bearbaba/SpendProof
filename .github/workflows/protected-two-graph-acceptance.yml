@@ -1,0 +1,36 @@
+name: Protected two-graph acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      fixture:
+        description: Run one COUNTERTRACE-E/D fixture after checking OpenServ credits and cost
+        required: true
+        type: choice
+        options: [clean, owner-false, duplicate, conflict, boundary, injection, over-budget]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spendproof-protected-two-graph-acceptance
+  cancel-in-progress: false
+
+jobs:
+  accept:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate one authenticated two-graph response pair
+        env:
+          SERV_REASONING_API_KEY: ${{ secrets.SERV_REASONING_API_KEY }}
+          SERV_COUNTERTRACE_MODEL_E: gr_8ac969f3449e5d1d
+          SERV_COUNTERTRACE_MODEL_D: gr_22c62556118f3100
+          FIXTURE: ${{ inputs.fixture }}
+        run: node --experimental-strip-types scripts/accept-countertrace.mjs --live --two-graph "--case=$FIXTURE"
