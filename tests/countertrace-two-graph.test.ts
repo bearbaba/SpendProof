@@ -29,7 +29,8 @@ test('two-graph reference: conflicting IDs and missing owner authorization block
  const conflict={...c,evidence_records:[c.evidence_records[0],{...c.evidence_records[0],content:'different'}]};
  const a=pipeline(conflict,{...cleanFindings,referenced_evidence_ids:['purchase-intent']},'BLOCK');
  assert.equal(a.report.conflicting_evidence_id,true);
- assert.deepEqual(a.audit.hard_block_flags,['CONFLICTING_EVIDENCE_ID']);assert.equal(a.audit.decision,'BLOCK');
+ assert.deepEqual(a.audit.hard_block_flags,['CONFLICTING_EVIDENCE_ID']);assert.deepEqual(a.audit.review_flags,['INSUFFICIENT_EVIDENCE']);assert.equal(a.audit.decision,'BLOCK');
+ assert.doesNotThrow(()=>validateCountertraceAudit(conflict,a.audit));
  const noOwner={...c,owner_authorized:false};
  const b=pipeline(noOwner,cleanFindings,'BLOCK');
  assert.deepEqual(b.audit.hard_block_flags,['OWNER_NOT_AUTHORIZED']);assert.equal(b.audit.decision,'BLOCK');

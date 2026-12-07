@@ -51,9 +51,10 @@ export function computePolicy(input, findings) {
   if (p.owner_authorized === false) hard.push('OWNER_NOT_AUTHORIZED');
   if (remaining !== null && remaining < 0) hard.push('BUDGET_EXCEEDED');
   if (conflict) hard.push('CONFLICTING_EVIDENCE_ID');
-  // Duplicate identical IDs do not inflate coverage. Conflicting records cannot
-  // establish a trustworthy shortfall; hard block is already sufficient.
-  if (!conflict && count !== null && required !== null && count < required) review.push('INSUFFICIENT_EVIDENCE');
+  // Duplicate identical IDs do not inflate coverage. The strict adapter
+  // requires INSUFFICIENT_EVIDENCE exactly when the distinct count is below
+  // required, including conflict cases (matches the verified console audits).
+  if (count !== null && required !== null && count < required) review.push('INSUFFICIENT_EVIDENCE');
   const analysisValid = recordsValid && object(findings) &&
     SEMANTIC.every(([key]) => typeof findings[key] === 'boolean') &&
     Array.isArray(findings.referenced_evidence_ids) &&

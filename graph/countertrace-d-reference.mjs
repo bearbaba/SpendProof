@@ -51,7 +51,10 @@ export function computeDecision(input, report) {
   if (p.owner_authorized === false) hard.push('OWNER_NOT_AUTHORIZED');
   if (remaining !== null && remaining < 0) hard.push('BUDGET_EXCEEDED');
   if (counted.conflict) hard.push('CONFLICTING_EVIDENCE_ID');
-  if (!counted.conflict && counted.unique_evidence_count !== null && required !== null && counted.unique_evidence_count < required) review.push('INSUFFICIENT_EVIDENCE');
+  // The strict adapter requires INSUFFICIENT_EVIDENCE exactly when the
+  // distinct count is below required, including conflict cases (matches the
+  // verified single-graph console audits).
+  if (counted.unique_evidence_count !== null && required !== null && counted.unique_evidence_count < required) review.push('INSUFFICIENT_EVIDENCE');
   const r = object(report) ? report : {};
   const reportCountsAgree = counted.recordsValid &&
     r.case_id === p.case_id && r.policy_version === p.policy_version &&

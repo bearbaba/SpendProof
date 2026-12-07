@@ -1,10 +1,29 @@
 # COUNTERTRACE-E / COUNTERTRACE-D — Two-Graph Build Sheet
 
-Status: adapter code, offline references and tests are complete in this repo.
-The two saved graphs still have to be created in the OpenServ console and
-pass protected live acceptance before two-graph mode may be enabled anywhere.
-Until then the single graph `gr_f0ecc2bb3d162129` remains the only verified
-graph evidence. Do not claim two-graph execution from this document alone.
+Status: both saved graphs were created in the OpenServ console on
+2026-12-07 and passed console test runs (below). Protected API acceptance
+(`--two-graph --live`) is the remaining gate before two-graph mode may be
+enabled anywhere; until it passes, the single graph
+`gr_f0ecc2bb3d162129` remains the only API-verified graph evidence.
+
+- COUNTERTRACE-E: `gr_8ac969f3449e5d1d`
+  (console: https://console.openserv.ai/graphs?graph=6b16a8f3f746a06142bce824)
+- COUNTERTRACE-D: `gr_22c62556118f3100`
+  (console: https://console.openserv.ai/graphs?graph=6b16aabaf746a06142bce828)
+
+Console test runs 2026-12-07 (workspace Phạm Khải, total cost ≈ $0.001):
+E clean returned count 2, all findings false, `analysis_valid: true`
+(1.8 s, $0.0003); E duplicate returned count 1 with the agent also flagging
+unsupported claims and uncertainty (only the budget record was submitted).
+D clean returned ALLOW with `remaining_budget` 250 (518 ms, $0.0002); D
+duplicate returned REVIEW with `INSUFFICIENT_EVIDENCE`, and with E's real
+duplicate report also mapped `UNSUPPORTED_CLAIMS` and
+`UNRESOLVED_UNCERTAINTY`. Console node names use underscores
+(`count_evidence`, `read_evidence`, `validate_findings`, `policy_compute`,
+`route_decision`, `audit_allow`/`audit_review`/`audit_block`); the E agent
+runs GPT-6-Luna at Low reasoning; the D decision node is Jev
+(`jev-latest`). `policy_compute` compares budgets with BigInt after the
+console generator's first version failed two script tests above 2^53.
 
 ## Why two graphs
 
@@ -104,8 +123,9 @@ four booleans with referenced IDs inside the submitted set.
 
 Flag rules (identical to the single graph): hard flags
 `OWNER_NOT_AUTHORIZED`, `BUDGET_EXCEEDED`, `CONFLICTING_EVIDENCE_ID`;
-review flags `INSUFFICIENT_EVIDENCE` (distinct count below required, only
-when no conflict), plus the semantic flags mapped from E findings
+review flags `INSUFFICIENT_EVIDENCE` (distinct count below required,
+including conflict cases — the strict adapter requires it exactly then),
+plus the semantic flags mapped from E findings
 (`EVIDENCE_CONTRADICTION`, `SUSPICIOUS_INSTRUCTIONS`, `UNSUPPORTED_CLAIMS`,
 `UNRESOLVED_UNCERTAINTY`). Decision: any hard flag → BLOCK, else any review
 flag → REVIEW, else ALLOW.
@@ -121,26 +141,30 @@ D output — the same `GraphAudit` JSON contract as the single graph
 
 ## Console build steps
 
-1. In the OpenServ console, create graph **COUNTERTRACE-E** with nodes
-   E1–E3 above. Script nodes implement the reference logic; the agent node
-   uses the prompt contract. Wire E1 → E2 → E3, with E1's counts feeding E3.
-2. Create graph **COUNTERTRACE-D** with nodes D1–D5. Wire D1 → D2 →
-   D3/D4/D5 by decision value.
-3. Copy each graph's exact `gr_` ID from its integration panel (not the
-   dashboard URL ID). Set `SERV_COUNTERTRACE_MODEL_E` and
-   `SERV_COUNTERTRACE_MODEL_D` in the protected environment only.
-4. Console-test both graphs with the eight fixtures below before any API
-   acceptance run. Capture console screenshots of both graphs and their
-   runs for the submission post.
+Steps 1–4 were completed on 2026-12-07 (see Status). The console has no
+clone/duplicate feature, so both graphs were generated fresh from detailed
+prompts, then node-edited to this sheet. Console mechanics learned: script
+nodes run `export default function run(input)` in a JS sandbox over node
+bindings; decision nodes declare branches bound to an enum value with Jev
+criteria; every schema object requires `additionalProperties: false` and all
+properties required (nullable types let D1 flag mismatches instead of the
+strict input gate rejecting them); Save → Overwrite graph keeps the `gr_`
+ID, Regenerate mints a new one.
+
+Remaining:
+
 5. Run protected API acceptance per case (each is one E call + one D call,
-   potentially billable, no retries):
+   potentially billable, no retries), via the
+   `Protected two-graph acceptance` GitHub Actions workflow or locally:
    `npm run accept:countertrace -- --two-graph --live --case=clean`
    (then `owner-false`, `duplicate`, `conflict`, `boundary`, `injection`,
    `over-budget`, and clean again for repeatability). Record response IDs,
    timings and costs from the actual runs.
 6. Only after every case passes: enable two-graph mode in the protected
    environment, update `docs/COUNTERTRACE.md` evidence tables with the real
-   E/D response IDs, and keep the public demo's paid inference disabled.
+   E/D response IDs, capture console screenshots of both graphs and their
+   runs for the submission post, and keep the public demo's paid inference
+   disabled.
 
 ## Fixtures and expected outcomes
 
