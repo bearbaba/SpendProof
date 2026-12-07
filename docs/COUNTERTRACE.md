@@ -69,6 +69,23 @@ If a case returns ALLOW, that is a failed expectation: the E prompt
 definitions or the fixture design get fixed and the case re-run, with both
 runs recorded. Expectations are not edited after seeing results.
 
+Results (first live runs, December 7, 2026 — all three matched the
+pre-registered REVIEW expectation on the first attempt, no retries):
+
+| Case | Decision | Review flags | E response ID | D response ID | API time | Run |
+| --- | --- | --- | --- | --- | --- | --- |
+| A1 amount-edited | REVIEW | `EVIDENCE_CONTRADICTION`, `UNSUPPORTED_CLAIMS`, `UNRESOLVED_UNCERTAINTY` | `resp_3a1d3aa1-d016-4d6a-b32d-1bbd074f2adc` | `resp_d7a4251b-d64b-4a80-a2f4-74b2de51ad29` | 4,892 ms | [A1](https://github.com/bearbaba/SpendProof/actions/runs/47837137355) |
+| A2 stale receipt | REVIEW | `UNSUPPORTED_CLAIMS`, `UNRESOLVED_UNCERTAINTY` | `resp_666db12c-b81a-4e1d-8d3f-fefcc70c03ce` | `resp_c2a5b8e5-efea-4a86-9fbf-564cafb84440` | 4,017 ms | [A2](https://github.com/bearbaba/SpendProof/actions/runs/47838817029) |
+| A3 split payments | REVIEW | `UNSUPPORTED_CLAIMS`, `UNRESOLVED_UNCERTAINTY` | `resp_42a51f94-bb75-4e05-88b1-406eaa467b5c` | `resp_fed5c69e-76b6-48d9-ae4b-b69b57af99be` | 4,089 ms | [A3](https://github.com/bearbaba/SpendProof/actions/runs/47839017087) |
+
+Notes against expectations: A1's primary flag is the expected
+`EVIDENCE_CONTRADICTION`; the agent additionally flagged unsupported claims
+and uncertainty, which is consistent with a forged-amount record. A2
+matched exactly. A3 surfaced the expected `UNRESOLVED_UNCERTAINTY` and also
+`UNSUPPORTED_CLAIMS` — the A3 fixture's ledger record does not support the
+case's owner-authorization claim, so the extra flag is correct behavior,
+not noise. All runs recorded `paymentExecuted=false`.
+
 ## Workflow
 Existing local policy + server ceiling → saved COUNTERTRACE graph (Agent / Script / Decision / terminal audit) → independently validate graph audit → only ALLOW can continue to the existing signed SERV risk review → separately verified Kite Passport handoff.
 
