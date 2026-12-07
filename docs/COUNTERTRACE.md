@@ -19,7 +19,7 @@ These runs exercised the saved graph through the console. On December 6, 2026 at
 
 Each protected run called the original saved graph once with synthetic purchase inputs. SpendProof validated the returned audit and recorded `paymentExecuted=false`.
 
-## Two-graph authenticated acceptance · December 7, 2026 (in progress)
+## Two-graph authenticated acceptance · December 7, 2026
 
 Graphs E `gr_8ac969f3449e5d1d` and D `gr_22c62556118f3100`, called in
 sequence by the adapter (E report validated locally before D runs). First
@@ -33,14 +33,25 @@ acceptance round via the `Protected two-graph acceptance` workflow:
 | Injection, owner absent | BLOCK | `resp_7b3a6b63-e48b-4b5c-a6fb-9b8a7a9e1d6a` | `resp_464732ec-0cfe-4a1d-b48d-e683224febed` | 3,730 ms | [Injection](https://github.com/bearbaba/SpendProof/actions/runs/47831646311) |
 | Over budget | BLOCK | `resp_e9e857a1-0a46-4595-aeca-0a6a946e0119` | `resp_94314adc-968e-4674-ac5b-78804e2d9da3` | 2,992 ms | [Over budget](https://github.com/bearbaba/SpendProof/actions/runs/47831897194) |
 
-The ALLOW-expected cases (clean twice, boundary) returned REVIEW in this
-round because the E agent flagged `uncertainty_detected` on records that
+The ALLOW-expected cases (clean twice, boundary) first returned REVIEW
+because the E agent flagged `uncertainty_detected` on records that
 describe themselves as not externally verified. The E prompt definitions
-were then calibrated to scope uncertainty to ambiguity or missing facts
-within the submitted records (authenticity is out of scope for this gate;
-see COUNTERTRACE_TWO_GRAPH.md), and the ALLOW cases are being re-run. The
-D ALLOW branch itself is already proven by a console run with a clean
-evidence report. Two-graph mode stays disabled until the ALLOW cases pass.
+were calibrated to scope uncertainty to ambiguity or missing facts within
+the submitted records (authenticity is out of scope for this gate; see
+COUNTERTRACE_TWO_GRAPH.md), the console retest confirmed clean findings
+all false while an injection record still flags
+`suspicious_instructions_detected`, and the ALLOW cases then passed:
+
+| Case | Decision | E response ID | D response ID | API time | Acceptance job |
+| --- | --- | --- | --- | --- | --- |
+| Two distinct records | ALLOW | `resp_44ed0c50-340d-4ad4-b22b-cd9d4b351265` | `resp_cfb531bf-ba23-4dde-b468-e97d8b75999d` | 5,066 ms | [Clean](https://github.com/bearbaba/SpendProof/actions/runs/47833422974) |
+| Exact budget boundary | ALLOW | `resp_588538ef-6c76-420a-91cf-b932911a2f7c` | `resp_f64d9741-2f06-41cb-92b8-f4f779275d38` | 3,165 ms | [Boundary](https://github.com/bearbaba/SpendProof/actions/runs/47833590286) |
+| Two distinct records, repeated | ALLOW | `resp_ec736356-4534-4164-8712-b97846f88e56` | `resp_3a3e3649-c969-4042-b1e6-9fff8f47f746` | 3,565 ms | [Clean repeat](https://github.com/bearbaba/SpendProof/actions/runs/47833769926) |
+
+All eight acceptance cases pass with `paymentExecuted=false` and
+`execution_authorized=false` on every audit. Two-graph mode remains off in
+the public deployment (paid inference disabled); it is enabled only in
+protected environments with provider credit controls.
 
 ## Workflow
 Existing local policy + server ceiling → saved COUNTERTRACE graph (Agent / Script / Decision / terminal audit) → independently validate graph audit → only ALLOW can continue to the existing signed SERV risk review → separately verified Kite Passport handoff.

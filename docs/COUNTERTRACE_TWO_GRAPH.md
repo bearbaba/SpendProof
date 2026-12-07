@@ -1,10 +1,12 @@
 # COUNTERTRACE-E / COUNTERTRACE-D — Two-Graph Build Sheet
 
 Status: both saved graphs were created in the OpenServ console on
-2026-12-07 and passed console test runs (below). Protected API acceptance
-(`--two-graph --live`) is the remaining gate before two-graph mode may be
-enabled anywhere; until it passes, the single graph
-`gr_f0ecc2bb3d162129` remains the only API-verified graph evidence.
+2026-12-07, passed console test runs (below), and passed protected API
+acceptance for all eight cases the same day (clean twice, boundary,
+duplicate, conflict, owner-false, injection, over-budget; response IDs in
+COUNTERTRACE.md). Two-graph mode may be enabled in protected environments
+with provider credit controls; the public deployment keeps paid inference
+disabled.
 
 - COUNTERTRACE-E: `gr_8ac969f3449e5d1d`
   (console: https://console.openserv.ai/graphs?graph=6b16a8f3f746a06142bce824)
@@ -167,20 +169,19 @@ properties required (nullable types let D1 flag mismatches instead of the
 strict input gate rejecting them); Save → Overwrite graph keeps the `gr_`
 ID, Regenerate mints a new one.
 
-Remaining:
+Completed 2026-12-07:
 
-5. Run protected API acceptance per case (each is one E call + one D call,
-   potentially billable, no retries), via the
-   `Protected two-graph acceptance` GitHub Actions workflow or locally:
-   `npm run accept:countertrace -- --two-graph --live --case=clean`
-   (then `owner-false`, `duplicate`, `conflict`, `boundary`, `injection`,
-   `over-budget`, and clean again for repeatability). Record response IDs,
-   timings and costs from the actual runs.
-6. Only after every case passes: enable two-graph mode in the protected
-   environment, update `docs/COUNTERTRACE.md` evidence tables with the real
-   E/D response IDs, capture console screenshots of both graphs and their
-   runs for the submission post, and keep the public demo's paid inference
-   disabled.
+5. Protected API acceptance passed for every case via the
+   `Protected two-graph acceptance` GitHub Actions workflow (clean twice,
+   boundary, duplicate, conflict, owner-false, injection, over-budget);
+   response IDs and timings are recorded in COUNTERTRACE.md. The first
+   round's ALLOW cases exposed the E uncertainty calibration issue
+   documented above; after calibration all three ALLOW runs passed with
+   empty flag lists.
+6. Remaining for the submission: capture console screenshots of both
+   graphs and their runs for the X post, keep the public demo's paid
+   inference disabled, and enable two-graph mode only in protected
+   environments with provider credit controls.
 
 ## Fixtures and expected outcomes
 
