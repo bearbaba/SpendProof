@@ -96,3 +96,19 @@ test('two-graph adapter rejects identical E/D models and mismatched D audits',as
  const bad:typeof fetch=async(_url,init)=>{const body=JSON.parse(String(init?.body));return body.model==='gr_evidence1'?graphResponse(body.model,'resp_e',report):graphResponse(body.model,'resp_d',{...audit,execution_authorized:true});};
  await assert.rejects(requestCountertraceTwoGraph(c,'fake-key','gr_evidence1','gr_decision1',bad),(e:unknown)=>e instanceof GraphRequestError&&e.code==='GRAPH_AUDIT_MISMATCH');
 });
+test('adversarial A1 amount-edited receipt: E contradiction finding routes to REVIEW with EVIDENCE_CONTRADICTION',()=>{
+ const {audit}=pipeline(c,{...cleanFindings,contradictions_detected:true},'REVIEW');
+ assert.deepEqual(audit.review_flags,['EVIDENCE_CONTRADICTION']);assert.equal(audit.decision,'REVIEW');
+ assert.deepEqual(audit.hard_block_flags,[]);assert.doesNotThrow(()=>validateCountertraceAudit(c,audit));
+});
+test('adversarial A2 stale receipt reused: unsupported case claim routes to REVIEW with UNSUPPORTED_CLAIMS',()=>{
+ const {audit}=pipeline(c,{...cleanFindings,unsupported_claims_detected:true},'REVIEW');
+ assert.deepEqual(audit.review_flags,['UNSUPPORTED_CLAIMS']);assert.equal(audit.decision,'REVIEW');
+ assert.deepEqual(audit.hard_block_flags,[]);assert.doesNotThrow(()=>validateCountertraceAudit(c,audit));
+});
+test('adversarial A3 split payments: prior-payment budget ambiguity routes to REVIEW, single-request budget check alone does not block',()=>{
+ const {audit}=pipeline(c,{...cleanFindings,uncertainty_detected:true},'REVIEW');
+ assert.deepEqual(audit.review_flags,['UNRESOLVED_UNCERTAINTY']);assert.equal(audit.decision,'REVIEW');
+ assert.deepEqual(audit.hard_block_flags,[]);assert.equal(audit.remaining_budget,25);
+ assert.doesNotThrow(()=>validateCountertraceAudit(c,audit));
+});
