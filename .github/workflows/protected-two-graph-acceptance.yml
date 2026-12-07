@@ -6,7 +6,7 @@ on:
         description: Run one COUNTERTRACE-E/D fixture after checking OpenServ credits and cost
         required: true
         type: choice
-        options: [clean, owner-false, duplicate, conflict, boundary, injection, over-budget]
+        options: [clean, owner-false, duplicate, conflict, boundary, injection, over-budget, a1-amount-edited, a2-stale-receipt, a3-split-payments]
 
 permissions:
   contents: read
