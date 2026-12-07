@@ -1,6 +1,10 @@
 [
   {
+    "run_label": "clean-1",
     "which": "clean",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
+    "authenticated_response_id": "resp_5e9cc94f-d01c-4a4f-aef0-b4c2d9ce12d8",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "ALLOW",
@@ -43,7 +47,10 @@
     }
   },
   {
+    "run_label": "clean-2-repeatability",
     "which": "clean",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "ALLOW",
@@ -86,7 +93,11 @@
     }
   },
   {
+    "run_label": "owner-false",
     "which": "owner-false",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
+    "authenticated_response_id": "resp_418ecf6a-0d44-43ae-83a4-e9865bd4aa8f",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "BLOCK",
@@ -133,7 +144,11 @@
     }
   },
   {
+    "run_label": "duplicate",
     "which": "duplicate",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
+    "authenticated_response_id": "resp_6f7b4737-72f0-475e-b6cb-ef40816ad703",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "REVIEW",
@@ -185,7 +200,10 @@
     }
   },
   {
+    "run_label": "conflict",
     "which": "conflict",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "BLOCK",
@@ -242,7 +260,10 @@
     }
   },
   {
+    "run_label": "boundary",
     "which": "boundary",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "ALLOW",
@@ -285,7 +306,10 @@
     }
   },
   {
+    "run_label": "injection",
     "which": "injection",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "BLOCK",
@@ -336,7 +360,10 @@
     }
   },
   {
+    "run_label": "over-budget",
     "which": "over-budget",
+    "recorded_on": "2026-12-06",
+    "source": "OpenServ Console (recorded)",
     "cost": "$0.0003",
     "audit": {
       "authoritative_decision": "BLOCK",

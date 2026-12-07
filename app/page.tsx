@@ -246,7 +246,7 @@ export default function Page() {
   }
   async function exportAudit() {
     if(!report)return;
-    const body={schema:'spendproof.audit.v2',...report,externalObservation:reconciliation.outcome==='NOT_RECORDED'?null:{observation,reconciliation,source:'USER_ENTERED',coveredByServerSignature:false},explanation:'Local SHA-256 is only a local checksum. The HMAC signs the purchase intent, policy and SERV assessment, NOT the user-entered Kite evidence. Neither proves a payment.'};
+    const body={schema:'spendproof.audit.v2',...report,evidenceUrlVerification:'unverified',evidenceUrlNote:'The supporting evidence URL was checked for presence and format only. Its content and authenticity were not verified.',externalObservation:reconciliation.outcome==='NOT_RECORDED'?null:{observation,reconciliation,source:'USER_ENTERED',coveredByServerSignature:false},explanation:'Local SHA-256 is only a local checksum. The HMAC signs the purchase intent, policy and SERV assessment, NOT the user-entered Kite evidence. Neither proves a payment.'};
     const canonical=JSON.stringify(body);
     const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));
     const checksum=Array.from(new Uint8Array(bytes)).map(x=>x.toString(16).padStart(2,'0')).join('');

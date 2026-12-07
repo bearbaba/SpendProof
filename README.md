@@ -6,7 +6,7 @@ SpendProof evaluates whether an AI agent's proposed API purchase is within expli
 
 ## Try the Expansion Round demo
 
-[Compare three recorded decisions on the live site](https://spendproof.vercel.app/#graph-evidence). The purchase stays at 250 cents and the budget at 500 cents. Switch between distinct, repeated and conflicting records to inspect what changes. Each case includes its exact input, returned audit and displayed cost. The comparison reads saved OpenServ Console results and costs visitors zero credits. [Watch the 21-second evidence walkthrough](https://spendproof.vercel.app/three-decisions.mp4).
+[Compare three recorded decisions on the live site](https://spendproof.vercel.app/#graph-evidence). The purchase stays at 250 cents and the budget at 500 cents. Switch between distinct, repeated and conflicting records to inspect what changes. Each case includes its exact input, returned audit and displayed cost. The comparison reads saved OpenServ Console results and costs visitors zero credits. [Watch the 21-second evidence walkthrough](https://spendproof.vercel.app/three-decisions.mp4), or the full [85-second (1:25) demo on YouTube](https://youtu.be/cgwZJ7Dmh8k).
 
 Open [SpendProof](https://spendproof.vercel.app/) on a phone or desktop. A reviewer can complete this walkthrough without a wallet or API key.
 
