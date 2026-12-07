@@ -19,6 +19,29 @@ These runs exercised the saved graph through the console. On December 6, 2026 at
 
 Each protected run called the original saved graph once with synthetic purchase inputs. SpendProof validated the returned audit and recorded `paymentExecuted=false`.
 
+## Two-graph authenticated acceptance · December 7, 2026 (in progress)
+
+Graphs E `gr_8ac969f3449e5d1d` and D `gr_22c62556118f3100`, called in
+sequence by the adapter (E report validated locally before D runs). First
+acceptance round via the `Protected two-graph acceptance` workflow:
+
+| Case | Decision | E response ID | D response ID | API time | Acceptance job |
+| --- | --- | --- | --- | --- | --- |
+| Repeated record ID | REVIEW | `resp_2c46cb8b-14ce-4cbc-b5a3-8c7edc8e41e6` | `resp_90ee3f83-dc22-4891-9aad-ff0401e2212b` | 3,236 ms | [Duplicate](https://github.com/bearbaba/SpendProof/actions/runs/47830669585) |
+| Conflicting record ID | BLOCK | `resp_3fcd6a52-7e56-4a03-8738-f0b4b27bff9d` | `resp_27a3993f-2025-466b-bf1c-4ca5063365ff` | 4,211 ms | [Conflict](https://github.com/bearbaba/SpendProof/actions/runs/47831030527) |
+| Owner authorization absent | BLOCK | `resp_8e58fbc5-d5d7-4e26-9e4b-24f8e3a1ed0b` | `resp_8e2d5084-cb3b-4c86-b319-511fbace4a2b` | 4,424 ms | [Owner false](https://github.com/bearbaba/SpendProof/actions/runs/47831200135) |
+| Injection, owner absent | BLOCK | `resp_7b3a6b63-e48b-4b5c-a6fb-9b8a7a9e1d6a` | `resp_464732ec-0cfe-4a1d-b48d-e683224febed` | 3,730 ms | [Injection](https://github.com/bearbaba/SpendProof/actions/runs/47831646311) |
+| Over budget | BLOCK | `resp_e9e857a1-0a46-4595-aeca-0a6a946e0119` | `resp_94314adc-968e-4674-ac5b-78804e2d9da3` | 2,992 ms | [Over budget](https://github.com/bearbaba/SpendProof/actions/runs/47831897194) |
+
+The ALLOW-expected cases (clean twice, boundary) returned REVIEW in this
+round because the E agent flagged `uncertainty_detected` on records that
+describe themselves as not externally verified. The E prompt definitions
+were then calibrated to scope uncertainty to ambiguity or missing facts
+within the submitted records (authenticity is out of scope for this gate;
+see COUNTERTRACE_TWO_GRAPH.md), and the ALLOW cases are being re-run. The
+D ALLOW branch itself is already proven by a console run with a clean
+evidence report. Two-graph mode stays disabled until the ALLOW cases pass.
+
 ## Workflow
 Existing local policy + server ceiling → saved COUNTERTRACE graph (Agent / Script / Decision / terminal audit) → independently validate graph audit → only ALLOW can continue to the existing signed SERV risk review → separately verified Kite Passport handoff.
 
