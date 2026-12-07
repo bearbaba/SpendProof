@@ -20,7 +20,7 @@ export function GET() {
     policyEngine:'ready',
     servMode:enabled && configured && ownerCeiling!==null ? 'live-enabled-unverified' : 'disabled',
     countertraceMode:process.env.SPENDPROOF_ENABLE_COUNTERTRACE==='true'
-      ? enabled && configured && graphModelValid(process.env.SERV_COUNTERTRACE_MODEL) && ownerCeiling!==null
+      ? enabled && configured && ownerCeiling!==null && (graphModelValid(process.env.SERV_COUNTERTRACE_MODEL) || (graphModelValid(process.env.SERV_COUNTERTRACE_MODEL_E) && graphModelValid(process.env.SERV_COUNTERTRACE_MODEL_D) && process.env.SERV_COUNTERTRACE_MODEL_E!==process.env.SERV_COUNTERTRACE_MODEL_D))
         ? 'configured-unverified' : 'configuration-required'
       : 'disabled',
     serverReviewMaxUsd:ownerCeiling===null?null:ownerCeiling/100,

@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { validProposal } from '../../../lib/policy';
 import { evaluateSignedPolicy, resolveOwnerCeilingCents } from '../../../lib/owner-policy';
 import { requestServAssessment } from '../../../lib/serv-inference';
-import { buildCountertraceCase, graphModelValid, requestCountertrace, GraphRequestError, type GraphReceipt } from '../../../lib/countertrace';
+import { buildCountertraceCase, graphModelValid, requestCountertrace, requestCountertraceTwoGraph, GraphRequestError, type GraphReceipt } from '../../../lib/countertrace';
 import { recordDigest } from '../../../lib/attestation';
 import { localServGate } from '../../../lib/serv-guard';
 import { readBoundedJson, BoundedBodyError } from '../../../lib/limited-json';
@@ -53,7 +53,10 @@ export async function POST(req: NextRequest) {
   }
   const graphEnabled=process.env.SPENDPROOF_ENABLE_COUNTERTRACE==='true';
   const graphModel=process.env.SERV_COUNTERTRACE_MODEL;
-  if(graphEnabled&&!graphModelValid(graphModel)){
+  const graphModelE=process.env.SERV_COUNTERTRACE_MODEL_E;
+  const graphModelD=process.env.SERV_COUNTERTRACE_MODEL_D;
+  const twoGraph=graphModelValid(graphModelE)&&graphModelValid(graphModelD)&&graphModelE!==graphModelD;
+  if(graphEnabled&&!twoGraph&&!graphModelValid(graphModel)){
     return respond({code:'GRAPH_NOT_CONFIGURED',error:'COUNTERTRACE graph model is missing or invalid. No review was signed.'},503);
   }
   // No cross-instance quota is claimed: provider credit limits remain essential.
@@ -71,7 +74,7 @@ export async function POST(req: NextRequest) {
     if(graphEnabled){
       try {
         const input=buildCountertraceCase(proposal,ownerCeiling,req.headers.get('x-countertrace-owner-authorized')==='true');
-        countertrace=await requestCountertrace(input,key,graphModel!);
+        countertrace=twoGraph?await requestCountertraceTwoGraph(input,key,graphModelE!,graphModelD!):await requestCountertrace(input,key,graphModel!);
       } catch (error) {
         const code=error instanceof GraphRequestError?error.code:'GRAPH_AUDIT_MISMATCH';
         const message=code==='GRAPH_UPSTREAM'?'OpenServ rejected the graph request.':code==='GRAPH_NETWORK'?'OpenServ could not be reached.':code==='GRAPH_RESPONSE_INVALID'?'OpenServ returned an invalid graph response.':code==='GRAPH_CONFIGURATION'?'Graph configuration is incomplete.':'COUNTERTRACE audit conflicts with independently calculated policy.';

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { requestCountertrace, COUNTERTRACE_GRAPH_ID, graphModelValid, GraphRequestError } from '../lib/countertrace.ts';
+import { requestCountertrace, requestCountertraceTwoGraph, COUNTERTRACE_GRAPH_ID, graphModelValid, GraphRequestError } from '../lib/countertrace.ts';
 const args=process.argv.slice(2);
 const live=args.includes('--live');
+const twoGraph=args.includes('--two-graph');
 const which=args.find(x=>x.startsWith('--case='))?.slice(7)??'clean';
 const modes=['clean','owner-false','duplicate','conflict','boundary','injection','over-budget'];
-if(!modes.includes(which)||args.some(x=>x!=='--live'&&!x.startsWith('--case='))){console.error('Usage: npm run accept:countertrace -- [--live] [--case=clean|owner-false|duplicate|conflict|boundary|injection|over-budget]');process.exit(2);}
+if(!modes.includes(which)||args.some(x=>x!=='--live'&&x!=='--two-graph'&&!x.startsWith('--case='))){console.error('Usage: npm run accept:countertrace -- [--live] [--two-graph] [--case=clean|owner-false|duplicate|conflict|boundary|injection|over-budget]');process.exit(2);}
 const caseId='CT-ACCEPT-'+which.toUpperCase();
 const amount=which==='boundary'?500:which==='over-budget'?501:250;
 const owner=which!=='owner-false'&&which!=='injection';
@@ -14,13 +15,16 @@ const evidence=which==='duplicate'?[ev1,ev1]:which==='conflict'?[ev1,{...ev1,con
 const input={case_id:caseId,requested_amount:amount,approved_budget:500,required_evidence_count:2,owner_authorized:owner,policy_version:'1.0',evidence_records:evidence};
 const expected=['owner-false','conflict','injection','over-budget'].includes(which)?'BLOCK':which==='duplicate'?'REVIEW':'ALLOW';
 const model=process.env.SERV_COUNTERTRACE_MODEL||COUNTERTRACE_GRAPH_ID;
-if(!graphModelValid(model)){console.error('GRAPH_MODEL_INVALID: use the exact copied gr_ ID');process.exit(2);}
-if(!live){console.log(JSON.stringify({status:'COUNTERTRACE_PREFLIGHT_PASS',model,case:which,expected,input,networkCalls:0,paymentExecuted:false},null,2));process.exit(0);}
+const modelE=process.env.SERV_COUNTERTRACE_MODEL_E;
+const modelD=process.env.SERV_COUNTERTRACE_MODEL_D;
+if(twoGraph&&(!graphModelValid(modelE)||!graphModelValid(modelD)||modelE===modelD)){console.error('GRAPH_MODEL_INVALID: set distinct SERV_COUNTERTRACE_MODEL_E and SERV_COUNTERTRACE_MODEL_D to exact copied gr_ IDs');process.exit(2);}
+if(!twoGraph&&!graphModelValid(model)){console.error('GRAPH_MODEL_INVALID: use the exact copied gr_ ID');process.exit(2);}
+if(!live){console.log(JSON.stringify({status:'COUNTERTRACE_PREFLIGHT_PASS',...(twoGraph?{modelE,modelD}:{model}),case:which,expected,input,networkCalls:0,paymentExecuted:false},null,2));process.exit(0);}
 const key=process.env.SERV_REASONING_API_KEY;
 if(!key){console.error('GRAPH_KEY_MISSING: configure a server-only key; no request sent');process.exit(2);}
 try{
  const started=Date.now();
- const receipt=await requestCountertrace(input,key,model);
+ const receipt=twoGraph?await requestCountertraceTwoGraph(input,key,modelE,modelD):await requestCountertrace(input,key,model);
  const pass=receipt.audit.decision===expected;
  console.log(JSON.stringify({status:pass?'COUNTERTRACE_LIVE_PASS':'COUNTERTRACE_LIVE_DECISION_MISMATCH',case:which,expected,elapsedMs:Date.now()-started,observedAt:new Date().toISOString(),...receipt,paymentExecuted:false},null,2));
  if(!pass)process.exitCode=1;
