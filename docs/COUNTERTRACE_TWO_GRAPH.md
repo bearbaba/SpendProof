@@ -178,10 +178,11 @@ Completed 2026-12-07:
    round's ALLOW cases exposed the E uncertainty calibration issue
    documented above; after calibration all three ALLOW runs passed with
    empty flag lists.
-6. Remaining for the submission: capture console screenshots of both
-   graphs and their runs for the X post, keep the public demo's paid
-   inference disabled, and enable two-graph mode only in protected
-   environments with provider credit controls.
+6. Console screenshots of both graphs and their runs were captured on
+   2026-12-11 for the X post (E canvas, D canvas, clean ALLOW pair,
+   A1 REVIEW pair). Keep the public demo's paid inference disabled, and
+   enable two-graph mode only in protected environments with provider
+   credit controls.
 
 ## Fixtures and expected outcomes
 
