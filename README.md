@@ -4,6 +4,37 @@
 
 SpendProof evaluates whether an AI agent's proposed API purchase is within explicit spending constraints and has enough evidence to proceed. It never represents a proposed or simulated charge as an executed payment.
 
+## Quickstart (5 minutes, no wallet, no payment)
+
+**Option A — public demo.** Open https://spendproof.vercel.app/, choose **Try the demo**, then **Run free policy check** several times in a row. The local demo ledger accumulates each check against the task budget in your tab, so split payments visibly hard-BLOCK (`CUMULATIVE_BUDGET_EXCEEDED`) once the cumulative budget is exhausted. This tab-local ledger is an unverified demonstration of the mechanism, not server enforcement.
+
+**Option B — run it yourself.**
+
+```bash
+git clone https://github.com/bearbaba/SpendProof.git
+cd SpendProof
+npm install
+npm test          # deterministic suite, no credentials needed
+npm run dev       # http://localhost:3000
+```
+
+**Option C — call the protected API on your own deployment.** Credentials go in headers only; a credential in the URL query string is rejected (`CREDENTIAL_IN_QUERY`). The live path also requires a single-use HMAC-signed owner approval — a self-declared "owner authorized" flag is not accepted:
+
+```bash
+# 1. Mint a single-use approval for exactly this amount + payee host
+SPENDPROOF_OWNER_APPROVAL_SECRET=<your-32+-char-secret> \
+  npm run approve:owner -- --amount 0.25 --payee api.weather.example.org
+
+# 2. Call the gate (access code + approval in headers, never in the URL)
+curl -X POST https://your-deployment.example/api/analyze \
+  -H 'Content-Type: application/json' \
+  -H 'x-spendproof-access: <your-access-code>' \
+  -H 'x-spendproof-owner-approval: <token-from-step-1>' \
+  -d '{"proposal":{"task":"Retrieve one weather dataset for Tokyo","provider":"Weather API","endpoint":"https://api.weather.example.org/current","evidenceUrl":"https://weather.example.org/pricing","amountUsd":0.25,"budgetUsd":5,"perTxUsd":1,"remainingUsd":5,"supportsX402":true,"method":"GET"},"idempotencyKey":"my-first-request-1"}'
+```
+
+Found something broken or confusing? Please open an issue — critical feedback is exactly what this project needs. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Try the Expansion Round demo
 
 [Compare three recorded decisions on the live site](https://spendproof.vercel.app/#graph-evidence). The purchase stays at 250 cents and the budget at 500 cents. Switch between distinct, repeated and conflicting records to inspect what changes. Each case includes its exact input, returned audit and displayed cost. The comparison reads saved OpenServ Console results and costs visitors zero credits. [Watch the 21-second evidence walkthrough](https://spendproof.vercel.app/three-decisions.mp4), the [95-second two-graph walkthrough on YouTube](https://youtu.be/tEPXgOb_sVg), or the original [85-second (1:25) demo](https://youtu.be/cgwZJ7Dmh8k).
@@ -26,11 +57,14 @@ COUNTERTRACE is SpendProof’s OpenServ Graph Sharding gate inside the protected
 
 ## Expansion Round — COUNTERTRACE integration
 
-SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate in the existing live purchase review. The saved graph is called through the SERV Responses API; independent local checks reject inconsistent decisions, counters, flags, evidence references and any execution authorization. Only a validated ALLOW can advance to the existing separately signed SERV risk review. Neither authorizes payment. The public demo remains free and paid graph execution is off by default. See [integration and acceptance checklist](docs/COUNTERTRACE.md). Three authenticated calls from the SpendProof adapter on December 6, 2026 covered all three outcomes: two distinct records returned ALLOW, a duplicate record returned REVIEW, and missing owner authorization returned BLOCK. [Response IDs, timings and GitHub Actions logs](docs/COUNTERTRACE.md#authenticated-branch-coverage--december-6-2026). For the Expansion Round the gate runs as two saved graphs — COUNTERTRACE-E (evidence: Script counts distinct IDs, Agent reads records, Script validates findings) and COUNTERTRACE-D (decision/audit: Script recomputes policy, a decision node routes, Script terminals emit the audit) — with the adapter re-validating E’s report before D runs and D’s audit after, failing closed on any mismatch. All eight protected acceptance cases pass on the live graphs (clean twice, exact budget boundary, duplicate, conflict, owner-false, injection, over-budget), and three adversarial cases — an amount-edited receipt, a stale receipt reused for a new request, and split payments evading the budget — all route to REVIEW. Every audit records `paymentExecuted=false`. See [two-graph design and acceptance evidence](docs/COUNTERTRACE_TWO_GRAPH.md).
+SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate in the existing live purchase review. The saved graph is called through the SERV Responses API; independent local checks reject inconsistent decisions, counters, flags, evidence references and any execution authorization. Only a validated ALLOW can advance to the existing separately signed SERV risk review. Neither authorizes payment. The public demo remains free and paid graph execution is off by default. See [integration and acceptance checklist](docs/COUNTERTRACE.md). Three authenticated calls from the SpendProof adapter on December 6, 2026 covered all three outcomes: two distinct records returned ALLOW, a duplicate record returned REVIEW, and missing owner authorization returned BLOCK. [Response IDs, timings and GitHub Actions logs](docs/COUNTERTRACE.md#authenticated-branch-coverage--december-6-2026). For the Expansion Round the gate runs as two saved graphs — COUNTERTRACE-E (evidence: Script counts distinct IDs, Agent reads records, Script validates findings) and COUNTERTRACE-D (decision/audit: Script recomputes policy, a decision node routes, Script terminals emit the audit) — with the adapter re-validating E’s report before D runs and D’s audit after, failing closed on any mismatch. All eight protected acceptance cases pass on the live graphs (clean twice, exact budget boundary, duplicate, conflict, owner-false, injection, over-budget), and three adversarial cases — an amount-edited receipt, a stale receipt reused for a new request, and split payments evading the budget — all route to REVIEW at the graph layer. Since December 22, 2026 the server additionally hard-BLOCKs split payments before the graph is called, via the cumulative budget ledger below. Every audit records `paymentExecuted=false`. See [two-graph design and acceptance evidence](docs/COUNTERTRACE_TWO_GRAPH.md).
 
 ## Current scope
 
 - Deterministic policy checks (budget, per-transaction ceiling, merchant URL, evidence requirements).
+- Cumulative budget ledger: reserved+committed amounts accumulate per owner + budget scope + window, so split payments hard-BLOCK (`CUMULATIVE_BUDGET_EXCEEDED`) past the server-owned cumulative cap. Idempotency keys make replays safe (no double-count). See the durability limits below.
+- Signed owner approval: the live path requires a single-use HMAC token binding amount, currency, payee, expiry and nonce (`npm run approve:owner`). Self-declared approval is rejected; tampered, expired, mismatched or replayed tokens fail closed.
+- Header-only credentials: access code and approval travel in headers; any credential parameter in the URL query string is rejected.
 - Optional **real SERV Reasoning** call via server-only `SERV_REASONING_API_KEY` and `SERV_MODEL`.
 - User-controlled, clearly labeled test scenarios and JSON audit export.
 - Server-HMAC-signed V2 decision receipt binds the complete proposal, policy decision and SERV explanation. **The user must verify the signature, and that review must be under 10 minutes old, before a Kite handoff unlocks.** This is not a payment receipt.
@@ -46,7 +80,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Configure `SERV_REASONING_API_KEY`, an available `SERV_MODEL`, a private **16+ character** `SPENDPROOF_ACCESS_CODE`, a random 32+ character `SPENDPROOF_AUDIT_SECRET`, and explicitly set `SPENDPROOF_ENABLE_LIVE_SERV=true` to enable live analysis. The default is `false` to prevent unexpected credit use. Without those variables, deterministic tests still work; the live endpoint refuses rather than faking AI output.
+Configure `SERV_REASONING_API_KEY`, an available `SERV_MODEL`, a private **16+ character** `SPENDPROOF_ACCESS_CODE`, a random 32+ character `SPENDPROOF_AUDIT_SECRET`, a separate random 32+ character `SPENDPROOF_OWNER_APPROVAL_SECRET`, and explicitly set `SPENDPROOF_ENABLE_LIVE_SERV=true` to enable live analysis. The default is `false` to prevent unexpected credit use. Without those variables, deterministic tests still work; the live endpoint refuses rather than faking AI output.
 
 ```bash
 npm run test
@@ -93,6 +127,14 @@ The browser's budget, remaining amount, and per-transaction limit are **untruste
 
 This protects **what SpendProof signs**. It does **not** control or guarantee the actual external Kite payment. Only a passkey-approved session and Kite's own enforcement can do that. Never describe a manually entered browser budget as an on-chain cap.
 
+## Cumulative budget ledger and signed owner approval
+
+Per-request checks cannot see split payments: three requests of 250c each pass a 500c budget one at a time. The live gate therefore reserves every approved-for-review amount in a ledger keyed by owner + budget scope + window (`lib/ledger.ts`). Reservations count immediately, commit when the signed review completes, and release if a downstream gate blocks. Past the server-owned cumulative cap (`SPENDPROOF_CUMULATIVE_CAP_USD`, defaulting to the per-purchase ceiling) the gate returns a hard **BLOCK** with reason code `CUMULATIVE_BUDGET_EXCEEDED` before any paid inference. Replaying the same `idempotencyKey` never double-counts; reusing a key for a different amount is an `IDEMPOTENCY_CONFLICT` block.
+
+**Durability, honestly:** the default store is in-memory and ephemeral per process instance. `SPENDPROOF_LEDGER_PATH` switches to a JSON file store, which is durable only on a durable filesystem (self-hosted process or mounted volume) — **not** on Vercel/serverless, where the filesystem is ephemeral and per-instance. `/api/status` reports the active `ledgerMode` (`memory-ephemeral` or `file`) so nobody has to guess. A hard cross-instance cap requires plugging an external KV/DB store with atomic compare-and-append into the small `LedgerStore` interface; that adapter does not exist yet.
+
+Owner approval on the live path is a single-use HMAC-SHA256 token (`lib/owner-approval.ts`) binding amount, currency, payee host, expiry and nonce, minted by the owner with `npm run approve:owner`. The server verifies signature, expiry, amount/payee match and nonce freshness, and rejects self-declared approval. Nonce replay protection uses the same durability caveats as the ledger. The free local demo path remains available and is labelled local/unverified; it never claims server enforcement.
+
 ## SERV credit protection
 
 - The browser can always run local policy checks, even if SERV is disabled.
@@ -135,7 +177,10 @@ Run `npm run smoke:live` from a machine with internet access to check the **publ
 - The local deterministic decision test suite can run without credentials using `npm test`.
 - The builder reported a live SERV smoke, an HMAC-verified signed live decision, localhost browser HTTP/signature verification, and one external Kite x402 payment on November 4, 2026. The operator supplied matching BaseScan Success/USDC Transfer evidence; a reviewer could additionally check raw JSON-RPC receipt and finality.
 - Kite service discovery and passkey-approved x402 payment occur externally. A live Kite CLI transaction and activity were reported successful; see the separate paid acceptance report for evidence and independent-verification limits. The one-command `accept:kite` gate still rechecks only the catalog and HTTP 402 quote and never spends USDC.
-- HMAC authenticates the complete server-issued decision bundle and does **not** establish merchant identity, on-chain payment, or fulfillment.
+- HMAC authenticates the complete server-issued decision bundle and does **not** establish merchant identity, on-chain payment, or fulfillment. The audit hash is not anchored to any external log or chain; it proves internal consistency of the signed bundle, nothing more.
+- Evidence IDs, evidence URLs and provider claims are still self-declared inputs: the gate counts distinct IDs and checks URL format, but does not verify evidence authenticity or merchant identity.
+- The cumulative ledger and approval-nonce store are only as durable as their configured store (see above). On the public Vercel demo the live path is disabled, so no server ledger accumulates there; the tab-local demo ledger is unverified.
+- SpendProof currently has no external users, stars or forks. The test suite is self-written; passing it proves the code does what its author intended, not that the design is right. External review is actively wanted — see [CONTRIBUTING.md](CONTRIBUTING.md).
 - Illustrative `example.org` providers are fixtures; do not send real payments to them.
 - POST paid requests remain blocked until their payload can be explicitly reviewed.
 

@@ -9,7 +9,8 @@ import {
   LoaderCircle, LockKeyhole, Play, ReceiptText, Shield, ShieldAlert,
   ShieldCheck, Sparkles, Wallet, XCircle, Zap
 } from 'lucide-react';
-import { evaluate, type Decision, type Proposal, type ServAssessment } from '../lib/policy';
+import { cents, evaluate, type Decision, type Proposal, type ServAssessment } from '../lib/policy';
+import { BudgetLedger, MemoryLedgerStore, applyLedgerCheck } from '../lib/ledger';
 import { buildKiteSteps, evaluateCatalogReview, defaultKiteSafety, type CatalogReview, type KiteSafety } from '../lib/kite';
 import type { GraphReceipt } from '../lib/countertrace';
 import type { DecisionRecord } from '../lib/attestation';
@@ -81,7 +82,7 @@ export default function Page() {
   const [area,setArea] = useState<Area>('workspace');
   const [servMode,setServMode] = useState<'unknown'|'disabled'|'live-enabled-unverified'>('unknown');
   const [countertraceMode,setCountertraceMode]=useState('disabled');
-  const [ownerDeclared,setOwnerDeclared]=useState(false);
+  const [ownerApproval,setOwnerApproval]=useState('');
   const [serverReviewCap,setServerReviewCap] = useState<number|null>(null);
   const [caseId,setCaseId] = useState<CaseId>('within');
   const [proposal,setProposal] = useState<Proposal>(cases.within.proposal);
@@ -93,6 +94,9 @@ export default function Page() {
   const [notifications,setNotifications] = useState('');
   const [verification,setVerification] = useState<'idle'|'checking'|'verified'|'invalid'>('idle');
   const verificationNonce = useRef(0);
+  const localLedger = useRef<BudgetLedger|null>(null);
+  if(localLedger.current===null) localLedger.current=new BudgetLedger(new MemoryLedgerStore());
+  const [localLedgerTotal,setLocalLedgerTotal]=useState(0);
   const analysisNonce = useRef(0);
   const analysisAbort = useRef<AbortController|null>(null);
   const [clockMs,setClockMs] = useState(()=>Date.now());
@@ -147,7 +151,7 @@ export default function Page() {
   }
   function update<K extends keyof Proposal>(key:K,value:Proposal[K]) {
     invalidatePendingAnalysis();
-    setOwnerDeclared(false);
+    setOwnerApproval('');
     setProposal(v=>({...v,[key]:value}));
     setObservation({...emptyObservation});
     setCatalogReview(v=>({...v,userConfirmed:false}));
@@ -157,7 +161,7 @@ export default function Page() {
   }
   function selectCase(id:CaseId) {
     invalidatePendingAnalysis();
-    setOwnerDeclared(false);
+    setOwnerApproval('');
     setCaseId(id);setProposal({...cases[id].proposal});
     setObservation({...emptyObservation});
     setCatalogReview({serviceId:'',endpoint:'',priceUsd:0,userConfirmed:false});
@@ -177,13 +181,27 @@ export default function Page() {
     setObservation({...emptyObservation});
     verificationNonce.current+=1;
     setVerification('idle');
-    const checked=evaluate(proposal);
+    // Local, unverified demo ledger: repeated checks accumulate against the
+    // task budget in this tab only, so split payments visibly hard-BLOCK.
+    // It proves the mechanism, not any server-side enforcement.
+    let checked=evaluate(proposal);
+    const amountCents=cents(proposal.amountUsd), capCents=cents(proposal.budgetUsd);
+    if(checked.verdict!=='BLOCK' && amountCents!==null && capCents!==null){
+      const reservation=localLedger.current!.reserve({
+        ownerId:'local-demo',scope:'local-demo-budget',capCents,amountCents,
+        idempotencyKey:'local-'+crypto.randomUUID(),
+      });
+      checked=applyLedgerCheck(checked,reservation,'local tab memory (unverified demo)');
+      if(reservation.status==='RESERVED') localLedger.current!.commit(reservation.entry!.idempotencyKey);
+      setLocalLedgerTotal(localLedger.current!.totalCents('local-demo','local-demo-budget'));
+    }
     setReport({createdAt:new Date().toISOString(),mode:'local-policy',proposal:{...proposal},policy:checked,serv:null,paymentExecuted:false});
     setError('');
   }
   async function liveAnalysis() {
     if(busy) return;
     if(!access.trim()){setError('Enter the project access code to enable a real SERV request.');return;}
+    if(!ownerApproval.trim()){setError('Paste a signed owner approval token (npm run approve:owner). Self-declared approval is not accepted on the live path.');return;}
     const nonce=++analysisNonce.current;
     analysisAbort.current?.abort();
     const controller=new AbortController();
@@ -195,8 +213,8 @@ export default function Page() {
     try{
       const response=await fetch('/api/analyze',{
         method:'POST',
-        headers:{'Content-Type':'application/json','x-spendproof-access':access,'x-countertrace-owner-authorized':String(ownerDeclared)},
-        body:JSON.stringify(submittedProposal),
+        headers:{'Content-Type':'application/json','x-spendproof-access':access,'x-spendproof-owner-approval':ownerApproval.trim()},
+        body:JSON.stringify({proposal:submittedProposal,idempotencyKey:'ui-'+crypto.randomUUID()}),
         signal:controller.signal,
       });
       const data=await response.json();
@@ -319,7 +337,8 @@ export default function Page() {
               </div>
               <label className="check-field"><input type="checkbox" checked={proposal.supportsX402} onChange={e=>update('supportsX402',e.target.checked)}/><span><strong>Provider claims x402 compatibility</strong><small>Check this only if you have a provider claim; it is not independent verification.</small></span></label>
               <details className="technical-note"><summary>COUNTERTRACE &amp; live analysis settings <ChevronRight size={15}/></summary><div className="demo-mode-hint"><ShieldCheck size={17}/><span><strong>COUNTERTRACE · Graph Sharding</strong><br/>{countertraceMode==='configured-unverified'?'A live graph audit must return ALLOW before the separate signed SERV risk review. Up to two billable calls; no payment execution.':countertraceMode==='configuration-required'?'Graph enabled but server configuration is incomplete. No signed review can be issued.':'Graph integration is off in this environment. Free local policy checks remain available.'}</span></div></details>
-              {countertraceMode==='configured-unverified'&&<label className="check-field"><input type="checkbox" checked={ownerDeclared} disabled={busy} onChange={e=>{invalidatePendingAnalysis();setOwnerDeclared(e.target.checked);setReport(null);verificationNonce.current+=1;setVerification('idle');setKiteSafety({...defaultKiteSafety});}}/><span><strong>Owner authorization declaration</strong><small>I confirm the owner authorized this proposed request for review. This is user-declared, not independent identity verification or payment approval.</small></span></label>}
+              {servMode==='live-enabled-unverified'&&<div className="access-field"><ShieldCheck size={15}/><input type="password" value={ownerApproval} onChange={e=>setOwnerApproval(e.target.value)} autoComplete="off" placeholder="Signed owner approval token (npm run approve:owner)" aria-label="Signed owner approval token"/><span>HMAC APPROVAL</span></div>}
+              <div className="demo-mode-hint"><Info size={16}/><span>Local demo ledger (this tab only, unverified): ${(localLedgerTotal/100).toFixed(2)} committed against the task budget. Run the free check repeatedly to watch split payments hard-BLOCK once the cumulative budget is exhausted. <button type="button" onClick={()=>{localLedger.current=new BudgetLedger(new MemoryLedgerStore());setLocalLedgerTotal(0);setReport(null);}}>Reset local ledger</button></span></div>
               <div className="form-actions">
                 <button className={servMode==='live-enabled-unverified'?'btn-outline':'btn-dark'} onClick={localCheck}><Play size={16}/> Run free policy check</button>
                 <button className={servMode==='live-enabled-unverified'?'btn-dark':'btn-outline serv-disabled'} onClick={liveAnalysis} disabled={busy || servMode!=='live-enabled-unverified'} title={servMode!=='live-enabled-unverified'?'Live SERV is intentionally disabled in the public demo. The free policy check remains available.':countertraceMode==='configured-unverified'?'Runs a graph audit, then a risk review only if ALLOW (up to two paid calls)':'Runs one potentially paid SERV inference call'}>{busy?<LoaderCircle size={16} className="spinning"/>:servMode==='live-enabled-unverified'?<Sparkles size={16}/>:<LockKeyhole size={16}/>} {busy?'Analyzing…':servMode==='live-enabled-unverified'?(countertraceMode==='configured-unverified'?'Run COUNTERTRACE + SERV':'Analyze with SERV'):'SERV disabled on public demo'}</button>

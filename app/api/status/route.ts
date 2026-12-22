@@ -5,6 +5,7 @@ export const dynamic='force-dynamic';
 
 import { graphModelValid } from '../../../lib/countertrace';
 import { resolveOwnerCeilingCents } from '../../../lib/owner-policy';
+import { resolveCumulativeCapCents, serverLedger } from '../../../lib/server-ledger';
 
 export function GET() {
   const enabled = process.env.SPENDPROOF_ENABLE_LIVE_SERV === 'true';
@@ -13,8 +14,11 @@ export function GET() {
     process.env.SERV_REASONING_API_KEY &&
     process.env.SERV_MODEL &&
     (process.env.SPENDPROOF_ACCESS_CODE?.length || 0) >= 16 &&
-    (process.env.SPENDPROOF_AUDIT_SECRET?.length || 0) >= 32
+    (process.env.SPENDPROOF_AUDIT_SECRET?.length || 0) >= 32 &&
+    (process.env.SPENDPROOF_OWNER_APPROVAL_SECRET?.length || 0) >= 32
   );
+  const cumulativeCap = ownerCeiling === null ? null
+    : resolveCumulativeCapCents(process.env.SPENDPROOF_CUMULATIVE_CAP_USD, ownerCeiling);
   return NextResponse.json({
     service:'SpendProof',
     policyEngine:'ready',
@@ -25,6 +29,11 @@ export function GET() {
       : 'disabled',
     serverReviewMaxUsd:ownerCeiling===null?null:ownerCeiling/100,
     serverReviewCapConfigured:ownerCeiling!==null,
+    cumulativeCapUsd:cumulativeCap===null?null:cumulativeCap/100,
+    // Honest durability label: memory-ephemeral is per-instance only;
+    // file is durable only on a durable filesystem (not Vercel).
+    ledgerMode:serverLedger().mode,
+    ownerApproval:'hmac-signed-single-use',
     kiteMode:'external-cli-only',
     paymentExecution:'not-available-in-app',
     independentPaymentVerification:false,

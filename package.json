@@ -15,7 +15,8 @@
     "accept:kite": "node --experimental-strip-types scripts/accept-kite-unpaid.mjs",
     "smoke:live": "node scripts/smoke-live-demo.mjs",
     "inspect:ip402": "node --experimental-strip-types scripts/inspect-ip402.mjs",
-    "accept:countertrace": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/accept-countertrace.mjs"
+    "accept:countertrace": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/accept-countertrace.mjs",
+    "approve:owner": "node --experimental-strip-types scripts/sign-owner-approval.mjs"
   },
   "dependencies": {
     "next": "^16.0.0",

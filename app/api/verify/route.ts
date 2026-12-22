@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { recordDigest, verifyDecisionBundle, type DecisionBundle } from '../../../lib/attestation';
 import { readBoundedJson, BoundedBodyError } from '../../../lib/limited-json';
+import { credentialParamInQuery } from '../../../lib/request-auth';
 
 export const runtime = 'nodejs';
 const reply = (data: unknown, status = 200) => NextResponse.json(data, {
@@ -8,6 +9,10 @@ const reply = (data: unknown, status = 200) => NextResponse.json(data, {
 });
 
 export async function POST(req: NextRequest) {
+  const queryCredential = credentialParamInQuery(req.url);
+  if (queryCredential) {
+    return reply({ authentic: false, code: 'CREDENTIAL_IN_QUERY', error: 'Credentials must not be sent in the URL query string.' }, 400);
+  }
   const secret = process.env.SPENDPROOF_AUDIT_SECRET;
   if (!secret || secret.length < 32) {
     return reply({ authentic: false, error: 'Decision verification is not configured.' }, 503);
