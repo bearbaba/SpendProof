@@ -1,35 +1,49 @@
-import { BudgetLedger, MemoryLedgerStore, type LedgerStore } from './ledger.ts';
+import { asAsyncLedger, BudgetLedger, MemoryLedgerStore, type AsyncLedger } from './ledger.ts';
 import { FileLedgerStore } from './ledger-file.ts';
-import { MemoryNonceStore, type NonceStore } from './owner-approval.ts';
+import { PostgresLedger, PostgresNonces } from './ledger-postgres.ts';
+import { MemoryAuditLog, PostgresAuditLog, type AuditLog } from './audit-chain.ts';
+import { asNonceConsumer, MemoryNonceStore, type NonceConsumer } from './owner-approval.ts';
+import { Database } from './postgres.ts';
 import { cents } from './policy.ts';
 
 /**
- * Process-wide ledger + approval-nonce singletons for API routes.
+ * Process-wide ledger, approval nonces and audit log for the API routes.
  *
- * Store selection:
- * - SPENDPROOF_LEDGER_PATH set  -> JSON file store at that path. Durable
- *   only on a durable filesystem (self-host/volume). On Vercel the
- *   filesystem is ephemeral, so this does NOT give a cross-instance cap.
- * - unset                      -> in-memory, ephemeral per instance.
- * The status endpoint exposes the active mode; nothing here claims more
+ * - SPENDPROOF_DATABASE_URL set -> all three live in Postgres and hold across
+ *   instances, restarts and deploys.
+ * - otherwise SPENDPROOF_LEDGER_PATH -> ledger in a JSON file (one process on
+ *   a durable filesystem); nonces and audit log stay in memory.
+ * - otherwise -> everything in memory, ephemeral per instance.
+ *
+ * The status endpoint exposes the active modes; nothing here claims more
  * durability than the deployment actually has.
  */
 
-let ledger: BudgetLedger | null = null;
-let nonces: NonceStore | null = null;
+export type ServerStores = { ledger: AsyncLedger; nonces: NonceConsumer; audit: AuditLog };
+type Env = Record<string, string | undefined>;
 
-export function serverLedger(): BudgetLedger {
-  if (!ledger) {
-    const path = process.env.SPENDPROOF_LEDGER_PATH;
-    const store: LedgerStore = path ? new FileLedgerStore(path) : new MemoryLedgerStore();
-    ledger = new BudgetLedger(store);
+export function createStores(env: Env): ServerStores {
+  if (env.SPENDPROOF_DATABASE_URL) {
+    const db = new Database(env.SPENDPROOF_DATABASE_URL);
+    return { ledger: new PostgresLedger(db), nonces: new PostgresNonces(db), audit: new PostgresAuditLog(db) };
   }
-  return ledger;
+  const path = env.SPENDPROOF_LEDGER_PATH;
+  return {
+    ledger: asAsyncLedger(new BudgetLedger(path ? new FileLedgerStore(path) : new MemoryLedgerStore())),
+    nonces: asNonceConsumer(new MemoryNonceStore()),
+    audit: new MemoryAuditLog(),
+  };
 }
 
-export function serverNonces(): NonceStore {
-  if (!nonces) nonces = new MemoryNonceStore();
-  return nonces;
+let stores: ServerStores | null = null;
+export function serverStores(): ServerStores { return stores ??= createStores(process.env); }
+
+/**
+ * Vercel runs several instances with throwaway memory and disk, so without a
+ * database the cap would silently not hold there. Live reviews are refused.
+ */
+export function sharedStoreMissing(env: Env): boolean {
+  return Boolean(env.VERCEL) && !env.SPENDPROOF_DATABASE_URL;
 }
 
 export const MAX_CUMULATIVE_CAP_USD = 1000;

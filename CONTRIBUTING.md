@@ -22,10 +22,8 @@ convince them.
 ## Run it locally
 
 ```bash
-npm install
-npm test
-npm run typecheck
-npm run build
+npm ci
+npm run quickstart
 npm run dev
 ```
 
@@ -51,8 +49,6 @@ inference is off by default and requires your own server-side keys; see
 
 ## Good first issues
 
-- An external KV/DB `LedgerStore` adapter (atomic compare-and-append)
-  for a hard cross-instance cumulative cap.
-- Anchoring the audit hash to an external append-only log.
+- Publishing the audit chain head to an external append-only log.
 - Evidence authenticity checks beyond counting distinct self-declared IDs.
 - Quickstart friction: anything that took you more than 5 minutes.

@@ -1,10 +1,12 @@
 # SpendProof
 
+[![SpendProof quality gate](https://github.com/bearbaba/SpendProof/actions/workflows/quality.yml/badge.svg?branch=main)](https://github.com/bearbaba/SpendProof/actions/workflows/quality.yml)
+
 **Decision evidence before agent payments.** Built for the OpenServ Hackathon 02 (Kite track).
 
 SpendProof evaluates whether an AI agent's proposed API purchase is within explicit spending constraints and has enough evidence to proceed. It never represents a proposed or simulated charge as an executed payment.
 
-## Quickstart (5 minutes, no wallet, no payment)
+## Quickstart (about 2 minutes, no wallet, no payment)
 
 **Option A — public demo.** Open https://spendproof.vercel.app/, choose **Try the demo**, then **Run free policy check** several times in a row. The local demo ledger accumulates each check against the task budget in your tab, so split payments visibly hard-BLOCK (`CUMULATIVE_BUDGET_EXCEEDED`) once the cumulative budget is exhausted. This tab-local ledger is an unverified demonstration of the mechanism, not server enforcement.
 
@@ -13,12 +15,22 @@ SpendProof evaluates whether an AI agent's proposed API purchase is within expli
 ```bash
 git clone https://github.com/bearbaba/SpendProof.git
 cd SpendProof
-npm install
-npm test          # deterministic suite, no credentials needed
-npm run dev       # http://localhost:3000
+npm ci
+npm run quickstart   # tests, typecheck, build, and the built server over HTTP
+npm run dev          # http://localhost:3000
 ```
 
-**Option C — call the protected API on your own deployment.** Credentials go in headers only; a credential in the URL query string is rejected (`CREDENTIAL_IN_QUERY`). The live path also requires a single-use HMAC-signed owner approval — a self-declared "owner authorized" flag is not accepted:
+Needs Node.js 22.6 or newer and no credentials. `npm run quickstart` prints PASS or FAIL for each check and names anything it did not run. CI runs the same command on every pull request.
+
+The checks for the cap across two servers need a Postgres to talk to. With Docker (and the `openssl` command):
+
+```bash
+docker run --rm -d --name spendproof-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16
+TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres npm run quickstart
+docker stop spendproof-pg
+```
+
+**Option C — call the protected API on your own deployment.** Credentials go in headers only; a credential in the URL query string is rejected (`CREDENTIAL_IN_QUERY`). The live path also requires a single-use HMAC-signed owner approval — a self-declared "owner authorized" flag is not accepted. The server also fetches the evidence URL, so replace the `example.org` addresses below with real public ones:
 
 ```bash
 # 1. Mint a single-use approval for exactly this amount + payee host
@@ -62,8 +74,10 @@ SpendProof now includes an opt-in server-side COUNTERTRACE Graph Sharding gate i
 ## Current scope
 
 - Deterministic policy checks (budget, per-transaction ceiling, merchant URL, evidence requirements).
-- Cumulative budget ledger: reserved+committed amounts accumulate per owner + budget scope + window, so split payments hard-BLOCK (`CUMULATIVE_BUDGET_EXCEEDED`) past the server-owned cumulative cap. Idempotency keys make replays safe (no double-count). See the durability limits below.
+- Cumulative budget ledger: reserved+committed amounts accumulate per owner + budget scope + window, so split payments hard-BLOCK (`CUMULATIVE_BUDGET_EXCEEDED`) past the server-owned cumulative cap. Idempotency keys make replays safe (no double-count). With Postgres configured the cap holds across server instances; see below.
 - Signed owner approval: the live path requires a single-use HMAC token binding amount, currency, payee, expiry and nonce (`npm run approve:owner`). Self-declared approval is rejected; tampered, expired, mismatched or replayed tokens fail closed.
+- Server-side evidence fetch on the live path, guarded against SSRF; the content hash goes into the signed decision.
+- Hash-chained audit log of signed decisions; editing or removing an entry is detectable.
 - Header-only credentials: access code and approval travel in headers; any credential parameter in the URL query string is rejected.
 - Optional **real SERV Reasoning** call via server-only `SERV_REASONING_API_KEY` and `SERV_MODEL`.
 - User-controlled, clearly labeled test scenarios and JSON audit export.
@@ -83,7 +97,7 @@ npm run dev
 Configure `SERV_REASONING_API_KEY`, an available `SERV_MODEL`, a private **16+ character** `SPENDPROOF_ACCESS_CODE`, a random 32+ character `SPENDPROOF_AUDIT_SECRET`, a separate random 32+ character `SPENDPROOF_OWNER_APPROVAL_SECRET`, and explicitly set `SPENDPROOF_ENABLE_LIVE_SERV=true` to enable live analysis. The default is `false` to prevent unexpected credit use. Without those variables, deterministic tests still work; the live endpoint refuses rather than faking AI output.
 
 ```bash
-npm run test
+npm test
 npm run typecheck
 npm run build
 npm run smoke:production
@@ -129,11 +143,47 @@ This protects **what SpendProof signs**. It does **not** control or guarantee th
 
 ## Cumulative budget ledger and signed owner approval
 
-Per-request checks cannot see split payments: three requests of 250c each pass a 500c budget one at a time. The live gate therefore reserves every approved-for-review amount in a ledger keyed by owner + budget scope + window (`lib/ledger.ts`). Reservations count immediately, commit when the signed review completes, and release if a downstream gate blocks. Past the server-owned cumulative cap (`SPENDPROOF_CUMULATIVE_CAP_USD`, defaulting to the per-purchase ceiling) the gate returns a hard **BLOCK** with reason code `CUMULATIVE_BUDGET_EXCEEDED` before any paid inference. Replaying the same `idempotencyKey` never double-counts; reusing a key for a different amount is an `IDEMPOTENCY_CONFLICT` block.
+Per-request checks cannot see split payments: three requests of 250c each pass a 500c budget one at a time. The live gate therefore reserves every approved-for-review amount in a ledger keyed by owner + budget scope + window (`lib/ledger.ts`). Reservations count immediately, commit when the signed review completes, and release if a downstream gate blocks. The owner and scope come from the signed approval and the window from the server; a request naming different ones is refused (`BUDGET_IDENTITY_MISMATCH`), since otherwise a new name would be a new, empty budget. Past the server-owned cumulative cap (`SPENDPROOF_CUMULATIVE_CAP_USD`, defaulting to the per-purchase ceiling) the gate returns a hard **BLOCK** with reason code `CUMULATIVE_BUDGET_EXCEEDED` before any paid inference. Replaying an `idempotencyKey` is never counted twice and never gets a second signed review (`DUPLICATE_REQUEST`); reusing a key for a different purchase is an `IDEMPOTENCY_CONFLICT` block.
 
-**Durability, honestly:** the default store is in-memory and ephemeral per process instance. `SPENDPROOF_LEDGER_PATH` switches to a JSON file store, which is durable only on a durable filesystem (self-hosted process or mounted volume) — **not** on Vercel/serverless, where the filesystem is ephemeral and per-instance. `/api/status` reports the active `ledgerMode` (`memory-ephemeral` or `file`) so nobody has to guess. A hard cross-instance cap requires plugging an external KV/DB store with atomic compare-and-append into the small `LedgerStore` interface; that adapter does not exist yet.
+**Where it is stored decides how far it holds.** `/api/status` reports the active `ledgerMode`, `approvalNonceMode` and `auditLogMode`.
 
-Owner approval on the live path is a single-use HMAC-SHA256 token (`lib/owner-approval.ts`) binding amount, currency, payee host, expiry and nonce, minted by the owner with `npm run approve:owner`. The server verifies signature, expiry, amount/payee match and nonce freshness, and rejects self-declared approval. Nonce replay protection uses the same durability caveats as the ledger. The free local demo path remains available and is labelled local/unverified; it never claims server enforcement.
+| Setting | Holds across |
+| --- | --- |
+| `SPENDPROOF_DATABASE_URL` (Postgres) | all server instances, restarts and deploys: ledger, approval nonces and audit log |
+| `SPENDPROOF_LEDGER_PATH` (JSON file) | restarts of a single process on a durable disk; ledger only |
+| neither | one running process |
+
+With Postgres, each reservation locks its budget's row, reads the total, decides and appends in one transaction, so parallel requests on different servers cannot spend the same headroom (`lib/ledger-postgres.ts`). Tables are created on first use. Any Postgres works, including one you host yourself at no cost; none is bundled or provisioned. For a hosted database, use a connection string with TLS (`sslmode=verify-full`).
+
+If the database cannot be reached, live reviews are refused rather than falling back to memory. On Vercel, live reviews are refused outright without a database (`LEDGER_NOT_SHARED`). If a server dies between reserving and committing, that amount stays counted: a crash can make the cap stricter, never looser, and there is no automatic expiry.
+
+Owner approval on the live path is a single-use HMAC-SHA256 token (`lib/owner-approval.ts`) binding amount, currency, payee host, expiry and nonce, minted by the owner with `npm run approve:owner`. The server verifies signature, expiry, amount/payee match and nonce freshness, and rejects self-declared approval. A nonce can be used once across all instances with Postgres, and once per process otherwise. To charge a scope other than `default-budget`, mint the approval with `--scope <name>`. The free local demo path remains available and is labelled local/unverified; it never claims server enforcement.
+
+## Evidence URL fetch
+
+After the approval is checked and before it is used up, the live path fetches the evidence URL itself (`lib/evidence-url.ts`). The purchase is blocked unless the page answers 2xx with a non-empty text, JSON, XML or PDF body. Status, size and SHA-256 are recorded in the signed `evidence_fetch` check.
+
+- `http` and `https` on default ports only, no credentials in the URL. The policy check separately requires the submitted URL to be `https`, and a redirect may not step down to `http`.
+- Every address the name resolves to must be public. Private, loopback, link-local, cloud metadata, carrier NAT, multicast, documentation and IPv4-in-IPv6 ranges are refused, and the connection is pinned to the checked address so a second DNS answer cannot change it.
+- At most 3 redirects, each checked the same way; 5 seconds in total including DNS; 1 MiB of body.
+
+This shows what the URL served at that moment. It does not show that the content is true, that it matches the price, or who the merchant is.
+
+## Tamper-evident audit log
+
+Each signed decision is appended to a hash chain (`lib/audit-chain.ts`): every entry includes the previous entry's SHA-256, plus an HMAC made with the audit secret. The response carries the entry as `auditChain`, and `/api/verify` checks it against the log. To check the whole log:
+
+```bash
+SPENDPROOF_DATABASE_URL=<url> SPENDPROOF_AUDIT_SECRET=<secret> npm run audit:verify -- --expect <seq>:<entryHash>
+```
+
+| Change to the stored log | Detected by |
+| --- | --- |
+| Entry edited, removed from the middle, inserted or reordered | the chain alone |
+| Entry edited and all later hashes recomputed | the HMAC (needs the audit secret) |
+| Newest entries cut off, or everything rewritten by someone holding the secret | only a receipt kept outside the database, passed as `--expect` |
+
+The log is not published to any third party or blockchain, so the last row depends on someone keeping a receipt. Without Postgres the log is in memory and lost on restart.
 
 ## SERV credit protection
 
@@ -177,9 +227,9 @@ Run `npm run smoke:live` from a machine with internet access to check the **publ
 - The local deterministic decision test suite can run without credentials using `npm test`.
 - The builder reported a live SERV smoke, an HMAC-verified signed live decision, localhost browser HTTP/signature verification, and one external Kite x402 payment on November 4, 2026. The operator supplied matching BaseScan Success/USDC Transfer evidence; a reviewer could additionally check raw JSON-RPC receipt and finality.
 - Kite service discovery and passkey-approved x402 payment occur externally. A live Kite CLI transaction and activity were reported successful; see the separate paid acceptance report for evidence and independent-verification limits. The one-command `accept:kite` gate still rechecks only the catalog and HTTP 402 quote and never spends USDC.
-- HMAC authenticates the complete server-issued decision bundle and does **not** establish merchant identity, on-chain payment, or fulfillment. The audit hash is not anchored to any external log or chain; it proves internal consistency of the signed bundle, nothing more.
-- Evidence IDs, evidence URLs and provider claims are still self-declared inputs: the gate counts distinct IDs and checks URL format, but does not verify evidence authenticity or merchant identity.
-- The cumulative ledger and approval-nonce store are only as durable as their configured store (see above). On the public Vercel demo the live path is disabled, so no server ledger accumulates there; the tab-local demo ledger is unverified.
+- HMAC authenticates the complete server-issued decision bundle and does **not** establish merchant identity, on-chain payment, or fulfillment. Signed decisions are anchored in SpendProof's own hash chain, not in an external log or blockchain; see the limits above.
+- Evidence IDs and provider claims are still self-declared inputs. The live path fetches the evidence URL and records a hash of what it served, but does not verify evidence authenticity or merchant identity. The free local check looks at the URL's format only.
+- The cumulative ledger, approval nonces and audit log are only as durable as their configured store (see above). On the public Vercel demo the live path is disabled, so no server ledger accumulates there; the tab-local demo ledger is unverified.
 - SpendProof currently has no external users, stars or forks. The test suite is self-written; passing it proves the code does what its author intended, not that the design is right. External review is actively wanted — see [CONTRIBUTING.md](CONTRIBUTING.md).
 - Illustrative `example.org` providers are fixtures; do not send real payments to them.
 - POST paid requests remain blocked until their payload can be explicitly reviewed.

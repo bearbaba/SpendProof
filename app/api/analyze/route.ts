@@ -7,12 +7,16 @@ import { recordDigest } from '../../../lib/attestation';
 import { localServGate } from '../../../lib/serv-guard';
 import { readBoundedJson, BoundedBodyError } from '../../../lib/limited-json';
 import { credentialParamInQuery, secretMatches } from '../../../lib/request-auth';
-import { payeeOf, verifyOwnerApproval } from '../../../lib/owner-approval';
-import { applyLedgerCheck } from '../../../lib/ledger';
-import { resolveCumulativeCapCents, serverLedger, serverNonces } from '../../../lib/server-ledger';
+import { checkOwnerApproval, payeeOf, resolveBudgetBucket } from '../../../lib/owner-approval';
+import { applyLedgerCheck, type ReserveResult } from '../../../lib/ledger';
+import { resolveCumulativeCapCents, serverStores, sharedStoreMissing } from '../../../lib/server-ledger';
+import { verifyEvidenceUrl } from '../../../lib/evidence-url';
+import type { AuditEntry } from '../../../lib/audit-chain';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
+const storeUnavailable = () => respond({ code: 'LEDGER_UNAVAILABLE',
+  error: 'The shared ledger could not be reached or updated. No signed review was returned and no payment was executed.' }, 503);
 const respond = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -59,6 +63,9 @@ export async function POST(req: NextRequest) {
       !approvalSecret || approvalSecret.length < 32) {
     return respond({ code: 'NOT_CONFIGURED', error: 'SERV integration is not configured. Set server API key, model, access code, a 32+ character signing secret and a 32+ character owner-approval secret.' }, 503);
   }
+  if (sharedStoreMissing(process.env)) {
+    return respond({ code: 'LEDGER_NOT_SHARED', error: 'This platform runs several instances. Set SPENDPROOF_DATABASE_URL so the cumulative cap holds across all of them.' }, 503);
+  }
   if (!secretMatches(req.headers.get('x-spendproof-access') || '', access)) {
     return respond({ code: 'UNAUTHORIZED', error: 'Invalid project access code.' }, 401);
   }
@@ -89,17 +96,17 @@ export async function POST(req: NextRequest) {
   const amountCents = cents(proposal.amountUsd);
   const payee = payeeOf(proposal.endpoint);
   const approval = amountCents !== null && payee !== null
-    ? verifyOwnerApproval(approvalSecret, req.headers.get('x-spendproof-owner-approval'),
-        { amountCents, currency: 'USD', payee }, serverNonces())
+    ? checkOwnerApproval(approvalSecret, req.headers.get('x-spendproof-owner-approval'),
+        { amountCents, currency: 'USD', payee })
     : { ok: false as const, reasonCode: 'APPROVAL_MISMATCH' as const };
-  if (!approval.ok) {
+  const approvalBlock = (reasonCode: string) => {
     const check = { id: 'owner_approval', title: 'Signed owner approval',
-      detail: `BLOCK ${approval.reasonCode}: the live path requires an HMAC-signed, single-use owner approval for this amount and payee; self-declared approval is not accepted.`,
+      detail: `BLOCK ${reasonCode}: the live path requires an HMAC-signed, single-use owner approval for this amount and payee; self-declared approval is not accepted.`,
       passed: false };
-    policy = { ...policy, checks: [...policy.checks, check],
-      reasons: [...policy.reasons, check.title], verdict: 'BLOCK' };
-    return respond({ mode: 'policy', policy, serv: null, paymentExecuted: false, code: approval.reasonCode });
-  }
+    return respond({ mode: 'policy', policy: { ...policy, checks: [...policy.checks, check],
+      reasons: [...policy.reasons, check.title], verdict: 'BLOCK' }, serv: null, paymentExecuted: false, code: reasonCode });
+  };
+  if (!approval.ok) return approvalBlock(approval.reasonCode);
 
   // Cumulative budget ledger: split payments accumulate per owner+scope+
   // window and hard-BLOCK past the server-owned cumulative cap, before any
@@ -108,20 +115,51 @@ export async function POST(req: NextRequest) {
   if (cumulativeCap === null) {
     return respond({code:'INVALID_OWNER_POLICY',error:'The cumulative budget cap is not configured safely. No review has been signed.'},503);
   }
-  const ledger = serverLedger();
-  const windowKey = envelope.budgetWindow ??
-    (process.env.SPENDPROOF_LEDGER_WINDOW === 'daily' ? new Date().toISOString().slice(0, 10) : 'lifetime');
-  const idempotencyKey = envelope.idempotencyKey ?? `req-${recordDigest(proposal).slice(0, 40)}`;
-  const reservation = ledger.reserve({
-    ownerId: envelope.ownerId ?? req.headers.get('x-spendproof-owner-id') ?? approval.payload.ownerId,
-    scope: envelope.budgetScope ?? 'default-budget',
-    windowKey, capCents: cumulativeCap, amountCents: amountCents!, idempotencyKey,
+  const windowKey = process.env.SPENDPROOF_LEDGER_WINDOW === 'daily' ? new Date().toISOString().slice(0, 10) : 'lifetime';
+  const bucket = resolveBudgetBucket(approval.payload, windowKey, {
+    ownerId: envelope.ownerId ?? req.headers.get('x-spendproof-owner-id'),
+    budgetScope: envelope.budgetScope, budgetWindow: envelope.budgetWindow,
   });
+  if (!bucket) {
+    return respond({ code: 'BUDGET_IDENTITY_MISMATCH', error: 'Owner, budget scope and window come from the signed approval and the server; the request named different ones.' }, 403);
+  }
+
+  // Fetched only for a caller with a valid approval, and before the approval
+  // is used up, so an unreachable evidence page does not cost the owner one.
+  const evidence = await verifyEvidenceUrl(proposal.evidenceUrl);
+  const evidenceCheck = { id: 'evidence_fetch', title: 'Evidence URL fetched by server',
+    detail: evidence.ok
+      ? `HTTP ${evidence.status} ${evidence.contentType}, ${evidence.bytes} bytes, SHA-256 ${evidence.sha256}, fetched ${evidence.fetchedAt} after ${evidence.redirects} redirect(s). Shows what the URL served, not that it is true.`
+      : `BLOCK ${evidence.reasonCode}: the server could not safely fetch the evidence URL.`,
+    passed: evidence.ok };
+  policy = { ...policy, checks: [...policy.checks, evidenceCheck] };
+  if (!evidence.ok) {
+    policy = { ...policy, reasons: [...policy.reasons, evidenceCheck.title], verdict: 'BLOCK' };
+    return respond({ mode: 'policy', policy, serv: null, paymentExecuted: false, code: evidence.reasonCode });
+  }
+
+  const { ledger, nonces, audit } = serverStores();
+  const requestDigest = recordDigest(proposal);
+  // Without a caller key, each approval is its own purchase: two approvals
+  // for the same thing are two charges, not one replay.
+  const idempotencyKey = envelope.idempotencyKey ?? `req-${recordDigest([requestDigest, approval.payload.nonce]).slice(0, 40)}`;
+  let reservation: ReserveResult;
+  try {
+    if (!await nonces.consume(approval.payload.nonce, approval.payload.expiresAt)) return approvalBlock('APPROVAL_REPLAYED');
+    reservation = await ledger.reserve({ ...bucket, capCents: cumulativeCap, amountCents: amountCents!, idempotencyKey, requestDigest });
+  } catch { return storeUnavailable(); }
   policy = applyLedgerCheck(policy, reservation, ledger.mode);
   if (reservation.status === 'BLOCKED') {
     return respond({ mode: 'policy', policy, serv: null, paymentExecuted: false, code: reservation.reasonCode });
   }
-  const releaseReservation = () => { ledger.release(idempotencyKey); };
+  if (reservation.status === 'DUPLICATE') {
+    // One reservation backs one signed review. Issuing another would allow a
+    // second handoff that the cap never counted, and this request does not
+    // own the reservation, so it must not release it either.
+    return respond({ code: 'DUPLICATE_REQUEST', error: 'This idempotency key already has a reservation. It was not counted again and no second review was signed.' }, 409);
+  }
+  // If releasing fails the amount simply stays reserved, which is the safe side.
+  const releaseReservation = async () => { await ledger.release(idempotencyKey).catch(() => false); };
 
   const graphEnabled=process.env.SPENDPROOF_ENABLE_COUNTERTRACE==='true';
   const graphModel=process.env.SERV_COUNTERTRACE_MODEL;
@@ -129,13 +167,13 @@ export async function POST(req: NextRequest) {
   const graphModelD=process.env.SERV_COUNTERTRACE_MODEL_D;
   const twoGraph=graphModelValid(graphModelE)&&graphModelValid(graphModelD)&&graphModelE!==graphModelD;
   if(graphEnabled&&!twoGraph&&!graphModelValid(graphModel)){
-    releaseReservation();
+    await releaseReservation();
     return respond({code:'GRAPH_NOT_CONFIGURED',error:'COUNTERTRACE graph model is missing or invalid. No review was signed.'},503);
   }
   // No cross-instance quota is claimed: provider credit limits remain essential.
   const gate = localServGate.reserve();
   if (!gate.allowed) {
-    releaseReservation();
+    await releaseReservation();
     return NextResponse.json({
       code:'SERV_THROTTLED',
       error:'A cooldown, concurrent-request lock or process-local daily limit is active.',
@@ -151,7 +189,7 @@ export async function POST(req: NextRequest) {
         const input=buildCountertraceCase(proposal,ownerCeiling,true);
         countertrace=twoGraph?await requestCountertraceTwoGraph(input,key,graphModelE!,graphModelD!):await requestCountertrace(input,key,graphModel!);
       } catch (error) {
-        releaseReservation();
+        await releaseReservation();
         const code=error instanceof GraphRequestError?error.code:'GRAPH_AUDIT_MISMATCH';
         const message=code==='GRAPH_UPSTREAM'?'OpenServ rejected the graph request.':code==='GRAPH_NETWORK'?'OpenServ could not be reached.':code==='GRAPH_RESPONSE_INVALID'?'OpenServ returned an invalid graph response.':code==='GRAPH_CONFIGURATION'?'Graph configuration is incomplete.':'COUNTERTRACE audit conflicts with independently calculated policy.';
         return respond({code,error:message+' No review was signed or payment executed.',...(error instanceof GraphRequestError&&error.upstreamStatus?{upstreamStatus:error.upstreamStatus}:{})},502);
@@ -159,13 +197,13 @@ export async function POST(req: NextRequest) {
       const allowed=countertrace.audit.decision==='ALLOW';
       const graphCheck={id:'countertrace_gate',title:'COUNTERTRACE graph audit',detail:'SHA-256 '+recordDigest(countertrace),passed:allowed};
       policy={...policy,checks:[...policy.checks,graphCheck],reasons:allowed?policy.reasons:[...policy.reasons,'COUNTERTRACE requires correction or review'],verdict:countertrace.audit.decision==='BLOCK'?'BLOCK':policy.verdict};
-      if(!allowed){ releaseReservation(); return respond({mode:'policy',policy,serv:null,countertrace,paymentExecuted:false}); }
+      if(!allowed){ await releaseReservation(); return respond({mode:'policy',policy,serv:null,countertrace,paymentExecuted:false}); }
     }
     const outcome=await requestServAssessment({
       proposal,policy,key,model,auditSecret,
     });
     if(!outcome.ok){
-      releaseReservation();
+      await releaseReservation();
       return respond({
         code:outcome.code,
         error:outcome.error,
@@ -173,12 +211,20 @@ export async function POST(req: NextRequest) {
         ...(outcome.upstreamStatus?{upstreamStatus:outcome.upstreamStatus}:{}),
       },outcome.status);
     }
-    if(countertrace && Buffer.byteLength(JSON.stringify({attestation:outcome.data.attestation,proposal,policy:outcome.data.policy,serv:outcome.data.serv,countertrace}),'utf8')>18_000){
-      releaseReservation();
+    if(countertrace && Buffer.byteLength(JSON.stringify({attestation:outcome.data.attestation,proposal,policy:outcome.data.policy,serv:outcome.data.serv,countertrace}),'utf8')>17_000){ // leaves room for the audit receipt under the 18 KB verify limit
+      await releaseReservation();
       return respond({code:'GRAPH_BUNDLE_TOO_LARGE',error:'The graph audit exceeds the verification limit. No signed review was returned.'},502);
     }
-    ledger.commit(idempotencyKey);
-    return respond({...outcome.data,...(countertrace?{countertrace}:{})});
+    // Count the spend, then log the decision. If either fails the caller gets
+    // no signed review and the amount stays counted.
+    const { payload } = outcome.data.attestation;
+    let auditChain: AuditEntry;
+    try {
+      if (!await ledger.commit(idempotencyKey)) return storeUnavailable();
+      auditChain = await audit.append(auditSecret, { kind: 'signed-decision', attestationDigest: recordDigest(outcome.data.attestation),
+        requestDigest: payload.requestDigest, policyDigest: payload.policyDigest, assessmentDigest: payload.assessmentDigest });
+    } catch { return storeUnavailable(); }
+    return respond({...outcome.data,auditChain,...(countertrace?{countertrace}:{})});
   }finally{
     gate.release();
   }

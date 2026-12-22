@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { recordDigest, verifyDecisionBundle, type DecisionBundle } from '../../../lib/attestation';
 import { readBoundedJson, BoundedBodyError } from '../../../lib/limited-json';
 import { credentialParamInQuery } from '../../../lib/request-auth';
+import { checkAnchor, type AnchorStatus } from '../../../lib/audit-chain';
+import { serverStores } from '../../../lib/server-ledger';
 
 export const runtime = 'nodejs';
 const reply = (data: unknown, status = 200) => NextResponse.json(data, {
@@ -42,12 +44,18 @@ export async function POST(req: NextRequest) {
   const policy=data.policy as {checks?:{id:string;detail:string;passed:boolean}[]}|null;
   const graphCheck=Array.isArray(policy?.checks)?policy.checks.find(c=>c?.id==='countertrace_gate'):undefined;
   const graphBound=graphCheck?graphCheck.passed===true && data.countertrace!==undefined && graphCheck.detail==='SHA-256 '+recordDigest(data.countertrace):data.countertrace===undefined;
-  const authentic=verification.authentic && graphBound;
+  let auditChain:AnchorStatus;
+  try { auditChain=await checkAnchor(secret,data.auditChain,recordDigest(data.attestation),serverStores().audit); }
+  catch { return reply({authentic:false,code:'AUDIT_LOG_UNAVAILABLE',error:'The audit log could not be reached, so this decision was not verified.'},503); }
+  // A bundle without a receipt still verifies by signature, and says so.
+  const chainIntact=auditChain!=='mismatch'&&auditChain!=='missing-from-log';
+  const authentic=verification.authentic && graphBound && chainIntact;
   return reply({
-    ...verification,authentic,documentIntact:verification.documentIntact&&graphBound,
+    ...verification,authentic,documentIntact:verification.documentIntact&&graphBound,auditChain,
     ...(graphCheck?{countertraceBound:graphBound}:{ }),
     assurance: authentic
       ? 'SpendProof signed this policy, reasoning assessment and purchase intent without any payment claim.'
+      : !chainIntact ? 'The audit log no longer matches this decision: the receipt, or the log itself, was altered.'
       : 'Decision missing, modified, inconsistent or signed by another SpendProof server.',
     merchantVerified: false,
     paymentVerified: false,
