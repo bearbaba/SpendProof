@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { cents, validProposal, type Proposal } from '../../../lib/policy';
 import { evaluateSignedPolicy, resolveOwnerCeilingCents } from '../../../lib/owner-policy';
@@ -143,23 +144,31 @@ export async function POST(req: NextRequest) {
   // Without a caller key, each approval is its own purchase: two approvals
   // for the same thing are two charges, not one replay.
   const idempotencyKey = envelope.idempotencyKey ?? `req-${recordDigest([requestDigest, approval.payload.nonce]).slice(0, 40)}`;
+  const holder = randomUUID();
+  // The approval is single use per signed review. A request that ends without
+  // a verdict hands it back, so a cooldown or outage does not cost the owner one.
+  const restoreApproval = async () => { await nonces.restore(approval.payload.nonce, holder).catch(() => false); };
   let reservation: ReserveResult;
   try {
-    if (!await nonces.consume(approval.payload.nonce, approval.payload.expiresAt)) return approvalBlock('APPROVAL_REPLAYED');
+    if (!await nonces.consume(approval.payload.nonce, approval.payload.expiresAt, holder)) return approvalBlock('APPROVAL_REPLAYED');
     reservation = await ledger.reserve({ ...bucket, capCents: cumulativeCap, amountCents: amountCents!, idempotencyKey, requestDigest });
   } catch { return storeUnavailable(); }
   policy = applyLedgerCheck(policy, reservation, ledger.mode);
   if (reservation.status === 'BLOCKED') {
+    await restoreApproval();
     return respond({ mode: 'policy', policy, serv: null, paymentExecuted: false, code: reservation.reasonCode });
   }
   if (reservation.status === 'DUPLICATE') {
+    await restoreApproval();
     // One reservation backs one signed review. Issuing another would allow a
     // second handoff that the cap never counted, and this request does not
     // own the reservation, so it must not release it either.
     return respond({ code: 'DUPLICATE_REQUEST', error: 'This idempotency key already has a reservation. It was not counted again and no second review was signed.' }, 409);
   }
+  const attempt = reservation.entry!.attempt;
   // If releasing fails the amount simply stays reserved, which is the safe side.
-  const releaseReservation = async () => { await ledger.release(idempotencyKey).catch(() => false); };
+  const releaseReservation = async () => { await ledger.release(idempotencyKey, attempt).catch(() => false); };
+  const undo = async () => { await releaseReservation(); await restoreApproval(); };
 
   const graphEnabled=process.env.SPENDPROOF_ENABLE_COUNTERTRACE==='true';
   const graphModel=process.env.SERV_COUNTERTRACE_MODEL;
@@ -167,13 +176,13 @@ export async function POST(req: NextRequest) {
   const graphModelD=process.env.SERV_COUNTERTRACE_MODEL_D;
   const twoGraph=graphModelValid(graphModelE)&&graphModelValid(graphModelD)&&graphModelE!==graphModelD;
   if(graphEnabled&&!twoGraph&&!graphModelValid(graphModel)){
-    await releaseReservation();
+    await undo();
     return respond({code:'GRAPH_NOT_CONFIGURED',error:'COUNTERTRACE graph model is missing or invalid. No review was signed.'},503);
   }
   // No cross-instance quota is claimed: provider credit limits remain essential.
   const gate = localServGate.reserve();
   if (!gate.allowed) {
-    await releaseReservation();
+    await undo();
     return NextResponse.json({
       code:'SERV_THROTTLED',
       error:'A cooldown, concurrent-request lock or process-local daily limit is active.',
@@ -189,7 +198,7 @@ export async function POST(req: NextRequest) {
         const input=buildCountertraceCase(proposal,ownerCeiling,true);
         countertrace=twoGraph?await requestCountertraceTwoGraph(input,key,graphModelE!,graphModelD!):await requestCountertrace(input,key,graphModel!);
       } catch (error) {
-        await releaseReservation();
+        await undo();
         const code=error instanceof GraphRequestError?error.code:'GRAPH_AUDIT_MISMATCH';
         const message=code==='GRAPH_UPSTREAM'?'OpenServ rejected the graph request.':code==='GRAPH_NETWORK'?'OpenServ could not be reached.':code==='GRAPH_RESPONSE_INVALID'?'OpenServ returned an invalid graph response.':code==='GRAPH_CONFIGURATION'?'Graph configuration is incomplete.':'COUNTERTRACE audit conflicts with independently calculated policy.';
         return respond({code,error:message+' No review was signed or payment executed.',...(error instanceof GraphRequestError&&error.upstreamStatus?{upstreamStatus:error.upstreamStatus}:{})},502);
@@ -197,13 +206,14 @@ export async function POST(req: NextRequest) {
       const allowed=countertrace.audit.decision==='ALLOW';
       const graphCheck={id:'countertrace_gate',title:'COUNTERTRACE graph audit',detail:'SHA-256 '+recordDigest(countertrace),passed:allowed};
       policy={...policy,checks:[...policy.checks,graphCheck],reasons:allowed?policy.reasons:[...policy.reasons,'COUNTERTRACE requires correction or review'],verdict:countertrace.audit.decision==='BLOCK'?'BLOCK':policy.verdict};
+      // A verdict, not an outage: the approval stays used, or a caller could retry until the graph says ALLOW.
       if(!allowed){ await releaseReservation(); return respond({mode:'policy',policy,serv:null,countertrace,paymentExecuted:false}); }
     }
     const outcome=await requestServAssessment({
       proposal,policy,key,model,auditSecret,
     });
     if(!outcome.ok){
-      await releaseReservation();
+      await undo();
       return respond({
         code:outcome.code,
         error:outcome.error,
@@ -212,7 +222,7 @@ export async function POST(req: NextRequest) {
       },outcome.status);
     }
     if(countertrace && Buffer.byteLength(JSON.stringify({attestation:outcome.data.attestation,proposal,policy:outcome.data.policy,serv:outcome.data.serv,countertrace}),'utf8')>17_000){ // leaves room for the audit receipt under the 18 KB verify limit
-      await releaseReservation();
+      await undo();
       return respond({code:'GRAPH_BUNDLE_TOO_LARGE',error:'The graph audit exceeds the verification limit. No signed review was returned.'},502);
     }
     // Count the spend, then log the decision. If either fails the caller gets
@@ -220,7 +230,7 @@ export async function POST(req: NextRequest) {
     const { payload } = outcome.data.attestation;
     let auditChain: AuditEntry;
     try {
-      if (!await ledger.commit(idempotencyKey)) return storeUnavailable();
+      if (!await ledger.commit(idempotencyKey, attempt)) return storeUnavailable();
       auditChain = await audit.append(auditSecret, { kind: 'signed-decision', attestationDigest: recordDigest(outcome.data.attestation),
         requestDigest: payload.requestDigest, policyDigest: payload.policyDigest, assessmentDigest: payload.assessmentDigest });
     } catch { return storeUnavailable(); }

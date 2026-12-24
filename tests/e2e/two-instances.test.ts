@@ -141,16 +141,40 @@ test('12 parallel purchases over two servers: only what fits the cap is signed; 
   assert.deepEqual([removed.authentic, removed.auditChain], [false, 'missing-from-log']);
 });
 
-test('one approval, or one idempotency key, cannot be used on both servers', async () => {
+// Fresh servers have no SERV cooldown yet, so each could sign once.
+async function freshPair(env: Record<string, string> = {}) {
   await testDb.query('TRUNCATE spendproof_ledger_entries, spendproof_budget_buckets');
-  const approval = approve();
-  const replay = await Promise.all(origins.map(o => analyze(o, {}, approval)));
-  assert.equal(replay.filter(r => r.json.code === 'APPROVAL_REPLAYED').length, 1);
+  return Promise.all([1, 2].map(() => startInstance({ SPENDPROOF_DATABASE_URL: testDb.url, ...env })));
+}
+const outcomes = (results: { json: { code?: string; mode?: string } }[]) => results.map(r => r.json.code ?? r.json.mode).sort();
 
+test('one approval sent to both servers at once is signed once', async () => {
+  const approval = approve();
+  const results = await Promise.all((await freshPair()).map(o => analyze(o, {}, approval)));
+  assert.deepEqual(outcomes(results), ['APPROVAL_REPLAYED', 'serv-live']);
+  assert.equal(await spent(), 25);
+});
+
+test('one idempotency key sent to both servers at once is signed once', async () => {
+  const results = await Promise.all((await freshPair({ SPENDPROOF_CUMULATIVE_CAP_USD: '1' })).map(o => analyze(o, { idempotencyKey: 'same-request' })));
+  assert.deepEqual(outcomes(results), ['DUPLICATE_REQUEST', 'serv-live']);
+  assert.equal(await spent(), 25);
+});
+
+test('after a SERV outage and a cooldown the same approval and key still work, exactly once', async () => {
   await testDb.query('TRUNCATE spendproof_ledger_entries, spendproof_budget_buckets');
-  const same = await Promise.all(origins.map(o => analyze(o, { idempotencyKey: 'same-request' })));
-  assert.equal(same.filter(r => ['DUPLICATE_REQUEST', 'IDEMPOTENCY_CONFLICT'].includes(r.json.code)).length, 1);
-  assert.ok(await spent() <= 25);
+  const [first, second] = await Promise.all(['1', ''].map(fails => startInstance({ SPENDPROOF_DATABASE_URL: testDb.url, E2E_SERV_FAILS: fails })));
+  const approval = approve();
+  const send = (origin: string, extra = {}) => post(origin, '/api/analyze',
+    { proposal: { ...proposal, ...extra }, idempotencyKey: 'retry-me' }, approval);
+  assert.equal((await send(first)).json.code, 'SERV_UPSTREAM');
+  assert.equal((await send(first)).json.code, 'SERV_THROTTLED');
+  assert.equal(await spent(), 0);
+  assert.equal((await send(second, { task: 'Retrieve a different dataset for Osaka' })).json.code, 'IDEMPOTENCY_CONFLICT'); // same key, different purchase
+  const retried = await send(second);
+  assert.equal(retried.json.mode, 'serv-live', JSON.stringify(retried.json));
+  assert.equal((await send(first)).json.code, 'APPROVAL_REPLAYED');
+  assert.equal(await spent(), 25);
 });
 
 test('control: two servers without a shared database both sign, which is the bug this fixes', async () => {

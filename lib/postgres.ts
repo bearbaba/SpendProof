@@ -20,13 +20,18 @@ CREATE TABLE IF NOT EXISTS spendproof_ledger_entries (
   request_digest text,
   state text NOT NULL CHECK (state IN ('reserved', 'committed', 'released')),
   created_at text NOT NULL, updated_at text NOT NULL,
+  attempt integer NOT NULL DEFAULT 1,
   FOREIGN KEY (owner_id, scope, window_key) REFERENCES spendproof_budget_buckets
 );
 CREATE INDEX IF NOT EXISTS spendproof_ledger_bucket_idx
   ON spendproof_ledger_entries (owner_id, scope, window_key);
 CREATE TABLE IF NOT EXISTS spendproof_approval_nonces (
-  nonce text PRIMARY KEY, expires_at text NOT NULL, used_at timestamptz NOT NULL DEFAULT now()
+  nonce text PRIMARY KEY, expires_at text NOT NULL, used_at timestamptz NOT NULL DEFAULT now(),
+  holder text NOT NULL DEFAULT ''
 );
+-- Columns added after the first release of these tables.
+ALTER TABLE spendproof_ledger_entries ADD COLUMN IF NOT EXISTS attempt integer NOT NULL DEFAULT 1;
+ALTER TABLE spendproof_approval_nonces ADD COLUMN IF NOT EXISTS holder text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS spendproof_audit_log (
   seq bigint PRIMARY KEY CHECK (seq > 0),
   prev_hash text NOT NULL UNIQUE,

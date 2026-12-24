@@ -29,6 +29,7 @@ globalThis.fetch = async (input, init) => {
   const url = String(input instanceof Request ? input.url : input);
   if (!url.startsWith('https://inference-api.openserv.ai/')) return realFetch(input, init);
   await new Promise(r => setTimeout(r, 300)); // keep requests overlapping
+  if (process.env.E2E_SERV_FAILS) return new Response('down', { status: 500 });
   return Response.json({ model: 'mock', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
     summary: 'Mock review for the two-instance test.', risk: 'medium', concerns: [], evidenceGaps: [], recommendation: 'REVIEW',
   }) } }] });

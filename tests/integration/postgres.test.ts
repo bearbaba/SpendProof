@@ -106,6 +106,64 @@ test('an approval nonce raced on two instances is used once', async () => {
   assert.equal(count(wins, true), 1);
 });
 
+test('a released request raced for retry on two instances is reserved once', async () => {
+  const ledgers = [new PostgresLedger(a), new PostgresLedger(b)];
+  await ledgers[0].reserve(req('retry'));
+  assert.equal(await ledgers[0].release('retry', 1), true);
+  const results = await Promise.all(Array.from({ length: 20 }, (_, i) => ledgers[i % 2].reserve(req('retry'))));
+  assert.equal(count(results.map(r => r.status), 'RESERVED'), 1);
+  assert.equal(count(results.map(r => r.status), 'DUPLICATE'), 19);
+  assert.equal(results.find(r => r.status === 'RESERVED')!.entry!.attempt, 2);
+  // Late calls from attempt 1 change nothing.
+  assert.equal(await ledgers[1].release('retry', 1), false);
+  assert.equal(await ledgers[1].commit('retry', 1), false);
+  assert.equal(await ledgers[0].totalCents('owner-1', 'default-budget'), 50);
+  assert.equal(await ledgers[1].commit('retry', 2), true);
+});
+
+test('a crashed reservation is dropped after 15 minutes and can no longer be committed', async () => {
+  const ledger = new PostgresLedger(a);
+  await ledger.reserve(req('spent', { amountCents: 100 })); await ledger.commit('spent');
+  await ledger.reserve(req('dead', { amountCents: 400 }));
+  await testDb.query(`UPDATE spendproof_ledger_entries SET updated_at = (now() - interval '14 minutes')::text`);
+  assert.equal((await ledger.reserve(req('next'))).reasonCode, 'CUMULATIVE_BUDGET_EXCEEDED');
+  await testDb.query(`UPDATE spendproof_ledger_entries SET updated_at = (now() - interval '16 minutes')::text`);
+  assert.equal((await new PostgresLedger(b).reserve(req('next'))).status, 'RESERVED');
+  assert.equal(await ledger.commit('dead'), false);
+  assert.equal(await ledger.totalCents('owner-1', 'default-budget'), 150);
+});
+
+test('dropping abandoned reservations while they are being committed never loses or exceeds spend', async () => {
+  const [one, two] = [new PostgresLedger(a), new PostgresLedger(b)];
+  for (let i = 0; i < 10; i++) await one.reserve(req(`old-${i}`));
+  await testDb.query(`UPDATE spendproof_ledger_entries SET updated_at = (now() - interval '16 minutes')::text`);
+  const [commits, reserves] = await Promise.all([
+    Promise.all(Array.from({ length: 10 }, (_, i) => one.commit(`old-${i}`))),
+    Promise.all(Array.from({ length: 10 }, (_, i) => two.reserve(req(`new-${i}`)))),
+  ]);
+  const signedOrHeld = count(commits, true) + count(reserves.map(r => r.status), 'RESERVED');
+  assert.ok(signedOrHeld <= 10);
+  assert.equal(await one.totalCents('owner-1', 'default-budget'), signedOrHeld * 50);
+});
+
+test('a nonce is given back only by its holder, also from another instance', async () => {
+  const [one, two] = [new PostgresNonces(a), new PostgresNonces(b)];
+  assert.equal(await one.consume('nonce-0002', 'x', 'holder-1'), true);
+  assert.equal(await two.restore('nonce-0002', 'holder-2'), false);
+  assert.equal(await two.restore('nonce-0002', 'holder-1'), true);
+  assert.equal(await two.consume('nonce-0002', 'x', 'holder-2'), true);
+  assert.equal(await one.restore('nonce-0002', 'holder-1'), false);
+});
+
+test('tables from the first release are upgraded in place', async () => {
+  await testDb.query('ALTER TABLE spendproof_ledger_entries DROP COLUMN attempt; ALTER TABLE spendproof_approval_nonces DROP COLUMN holder');
+  const upgraded = new Database(testDb.url);
+  try {
+    assert.equal((await new PostgresLedger(upgraded).reserve(req('after-upgrade'))).entry?.attempt, 1);
+    assert.equal(await new PostgresNonces(upgraded).consume('nonce-0003', 'x', 'h'), true);
+  } finally { await upgraded.close(); }
+});
+
 test('two instances appending in parallel build one unbroken chain', async () => {
   const logs = [new PostgresAuditLog(a), new PostgresAuditLog(b)];
   const receipts = await Promise.all(Array.from({ length: 30 }, (_, i) => logs[i % 2].append(secret, record(i))));
