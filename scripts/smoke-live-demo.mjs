@@ -3,10 +3,13 @@
  * Production black-box smoke test.
  *
  * Only harmless unauthenticated requests to the fixed SpendProof domain:
- * GET pages + API capability, POST disabled inference, POST disabled signing.
+ * GET pages + API capability, POST inference without a valid access code,
+ * POST a forged decision.
  * NO live SERV calls, secrets, wallet interaction, sessions, or payments.
  *
- * Fails closed if the public demo unexpectedly exposes paid inference.
+ * Production runs live SERV reviews behind an access code. Fails if an
+ * anonymous caller can reach paid inference, or if the ledger, approvals or
+ * audit log are not on the shared database.
  */
 import assert from 'node:assert/strict';
 
@@ -57,7 +60,9 @@ try {
     const status=await json(response);
     assert.equal(status.service,'SpendProof');
     assert.equal(status.policyEngine,'ready');
-    assert.equal(status.servMode,'disabled');
+    assert.equal(status.servMode,'live-enabled-unverified');
+    for(const store of ['ledgerMode','approvalNonceMode','auditLogMode']) assert.equal(status[store],'postgres',store+' must be shared by all instances');
+    assert.equal(status.cumulativeCapUsd,1);
     assert.equal(status.countertraceMode,'disabled','Public paid graph inference must remain disabled');
     assert.equal(status.serverReviewMaxUsd,1);
     assert.equal(status.paymentExecution,'not-available-in-app');
@@ -65,17 +70,19 @@ try {
     assert.equal(status.kiteMode,'external-cli-only');
   });
 
-  await check('Paid SERV inference remains disabled over real HTTP',async()=>{
-    const response=await request('/api/analyze',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({task:'demo request',method:'GET',amountUsd:0.25}),
-    });
-    assert.equal(response.status,503);
-    const body=await json(response);
-    assert.equal(body.code,'LIVE_SERV_DISABLED');
+  await check('Paid SERV inference refuses callers without the access code',async()=>{
+    for(const access of [{}, {'x-spendproof-access':'not-the-real-access-code'}]) {
+      const response=await request('/api/analyze',{
+        method:'POST',headers:{'Content-Type':'application/json',...access},
+        body:JSON.stringify({task:'demo request',method:'GET',amountUsd:0.25}),
+      });
+      assert.equal(response.status,401);
+      const body=await json(response);
+      assert.equal(body.code,'UNAUTHORIZED');
+    }
   });
 
-  await check('No unconfigured audit signer gives false verification',async()=>{
+  await check('A forged decision is not verified',async()=>{
     const response=await request('/api/verify',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
@@ -83,9 +90,10 @@ try {
         serv:{risk:'low'},attestation:{signature:'not-a-valid-signature'},
       }),
     });
-    assert.equal(response.status,503);
+    assert.equal(response.status,200);
     const body=await json(response);
     assert.equal(body.authentic,false);
+    assert.equal(body.signatureValid,false);
   });
 
   await check('Analyze GET is not a payment or inference operation',async()=>{

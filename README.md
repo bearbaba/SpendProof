@@ -220,6 +220,8 @@ Run `npm run inspect:ip402` on your own machine for a **no-payment GET** that ve
 
 The demo deployment is at https://spendproof.vercel.app/. It supports policy-only walkthroughs without a wallet, an API key or funds. On 2026-11-04 the production deployment returned HTTP 200 and `/api/status` reported paid SERV disabled and no in-app payment execution.
 
+Since 2026-12-24 production has live SERV reviews switched on, with the ledger, approvals and audit log in a shared Postgres database. A live review needs the owner's private access code and a signed, single-use approval; anonymous callers are refused. The cap is $1.00 per purchase and $1.00 in total. The app still never moves money.
+
 Run `npm run smoke:live` from a machine with internet access to check the **public deployed** Home and safe API behaviour. This uses anonymous GETs and safe test POSTs only, and never requests SERV credits or a Kite payment. CI runs it on PRs. It does not perform click-through/mobile visual tests or prove live SERV/Kite acceptance.
 
 ## Current verification and limits
@@ -229,7 +231,7 @@ Run `npm run smoke:live` from a machine with internet access to check the **publ
 - Kite service discovery and passkey-approved x402 payment occur externally. A live Kite CLI transaction and activity were reported successful; see the separate paid acceptance report for evidence and independent-verification limits. The one-command `accept:kite` gate still rechecks only the catalog and HTTP 402 quote and never spends USDC.
 - HMAC authenticates the complete server-issued decision bundle and does **not** establish merchant identity, on-chain payment, or fulfillment. Signed decisions are anchored in SpendProof's own hash chain, not in an external log or blockchain; see the limits above.
 - Evidence IDs and provider claims are still self-declared inputs. The live path fetches the evidence URL and records a hash of what it served, but does not verify evidence authenticity or merchant identity. The free local check looks at the URL's format only.
-- The cumulative ledger, approval nonces and audit log are only as durable as their configured store (see above). On the public Vercel demo the live path is disabled, so no server ledger accumulates there; the tab-local demo ledger is unverified.
+- The cumulative ledger, approval nonces and audit log are only as durable as their configured store (see above). On the public Vercel deployment they are in a hosted Postgres database; the tab-local demo ledger is unverified.
 - SpendProof currently has no external users, stars or forks. The test suite is self-written; passing it proves the code does what its author intended, not that the design is right. External review is actively wanted — see [CONTRIBUTING.md](CONTRIBUTING.md).
 - Illustrative `example.org` providers are fixtures; do not send real payments to them.
 - POST paid requests remain blocked until their payload can be explicitly reviewed.
