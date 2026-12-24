@@ -149,7 +149,7 @@ Per-request checks cannot see split payments: three requests of 250c each pass a
 
 | Setting | Holds across |
 | --- | --- |
-| `SPENDPROOF_DATABASE_URL` (Postgres) | all server instances, restarts and deploys: ledger, approval nonces and audit log |
+| `SPENDPROOF_DATABASE_URL`, or else `DATABASE_URL` (Postgres) | all server instances, restarts and deploys: ledger, approval nonces and audit log |
 | `SPENDPROOF_LEDGER_PATH` (JSON file) | restarts of a single process on a durable disk; ledger only |
 | neither | one running process |
 

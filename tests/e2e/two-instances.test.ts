@@ -32,7 +32,7 @@ async function startInstance(env: Record<string, string>): Promise<string> {
   const port = await freePort();
   const child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', String(port)], {
     stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, ...env,
+    env: { ...process.env, DATABASE_URL: '', VERCEL: '', ...env,
       NODE_OPTIONS: `--require=${JSON.stringify(resolve('tests/e2e/preload.cjs'))}`, NODE_EXTRA_CA_CERTS: join(dir, 'ca.pem'),
       E2E_EVIDENCE_PORT: String((site.address() as AddressInfo).port),
       SPENDPROOF_ENABLE_LIVE_SERV: 'true', SPENDPROOF_ENABLE_COUNTERTRACE: 'false',

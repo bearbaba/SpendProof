@@ -67,6 +67,8 @@ test('store selection is reported truthfully, and Vercel without a database is r
   assert.deepEqual(modes({}), ['memory-ephemeral', 'memory-ephemeral', 'memory-ephemeral']);
   assert.deepEqual(modes({ SPENDPROOF_LEDGER_PATH: '/nonexistent/x.json' }), ['file', 'memory-ephemeral', 'memory-ephemeral']);
   assert.deepEqual(modes({ SPENDPROOF_DATABASE_URL: 'postgres://127.0.0.1:1/x' }), ['postgres', 'postgres', 'postgres']);
+  assert.deepEqual(modes({ DATABASE_URL: 'postgres://127.0.0.1:1/x', SPENDPROOF_LEDGER_PATH: '/nonexistent/x.json' }), ['postgres', 'postgres', 'postgres']);
+  assert.equal(sharedStoreMissing({ VERCEL: '1', DATABASE_URL: 'postgres://x' }), false);
   assert.equal(sharedStoreMissing({ VERCEL: '1' }), true);
   assert.equal(sharedStoreMissing({ VERCEL: '1', SPENDPROOF_LEDGER_PATH: '/tmp/x' }), true);
   assert.equal(sharedStoreMissing({ VERCEL: '1', SPENDPROOF_DATABASE_URL: 'postgres://x' }), false);

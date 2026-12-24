@@ -9,7 +9,8 @@ import { cents } from './policy.ts';
 /**
  * Process-wide ledger, approval nonces and audit log for the API routes.
  *
- * - SPENDPROOF_DATABASE_URL set -> all three live in Postgres and hold across
+ * - SPENDPROOF_DATABASE_URL (or DATABASE_URL, the name Vercel's Postgres
+ *   integrations use) set -> all three live in Postgres and hold across
  *   instances, restarts and deploys.
  * - otherwise SPENDPROOF_LEDGER_PATH -> ledger in a JSON file (one process on
  *   a durable filesystem); nonces and audit log stay in memory.
@@ -22,9 +23,12 @@ import { cents } from './policy.ts';
 export type ServerStores = { ledger: AsyncLedger; nonces: NonceConsumer; audit: AuditLog };
 type Env = Record<string, string | undefined>;
 
+const databaseUrl = (env: Env) => env.SPENDPROOF_DATABASE_URL || env.DATABASE_URL;
+
 export function createStores(env: Env): ServerStores {
-  if (env.SPENDPROOF_DATABASE_URL) {
-    const db = new Database(env.SPENDPROOF_DATABASE_URL);
+  const url = databaseUrl(env);
+  if (url) {
+    const db = new Database(url);
     return { ledger: new PostgresLedger(db), nonces: new PostgresNonces(db), audit: new PostgresAuditLog(db) };
   }
   const path = env.SPENDPROOF_LEDGER_PATH;
@@ -43,7 +47,7 @@ export function serverStores(): ServerStores { return stores ??= createStores(pr
  * database the cap would silently not hold there. Live reviews are refused.
  */
 export function sharedStoreMissing(env: Env): boolean {
-  return Boolean(env.VERCEL) && !env.SPENDPROOF_DATABASE_URL;
+  return Boolean(env.VERCEL) && !databaseUrl(env);
 }
 
 export const MAX_CUMULATIVE_CAP_USD = 1000;
