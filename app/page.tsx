@@ -14,6 +14,7 @@ import { BudgetLedger, MemoryLedgerStore, applyLedgerCheck } from '../lib/ledger
 import { buildKiteSteps, evaluateCatalogReview, defaultKiteSafety, type CatalogReview, type KiteSafety } from '../lib/kite';
 import type { GraphReceipt } from '../lib/countertrace';
 import type { DecisionRecord } from '../lib/attestation';
+import type { AuditEntry } from '../lib/audit-chain';
 import { getHandoffState } from '../lib/handoff-readiness';
 import { emptyObservation, reconcileObservation, type PaymentObservation } from '../lib/reconciliation';
 import { ip402Candidate, IP402_CATALOG_SERVICE_ID } from '../lib/ip402-candidate';
@@ -23,7 +24,7 @@ type CaseId = 'within'|'over'|'missing'|'ip402';
 type Report = {
   createdAt: string; mode: 'local-policy'|'serv-live'|'policy';
   proposal: Proposal; policy: Decision; serv: ServAssessment|null;
-  paymentExecuted: false; model?: string; attestation?: DecisionRecord|null; countertrace?:GraphReceipt;
+  paymentExecuted: false; model?: string; attestation?: DecisionRecord|null; countertrace?:GraphReceipt; auditChain?:AuditEntry;
 };
 
 const cases: Record<CaseId, { label:string; sub:string; proposal:Proposal }> = {
@@ -222,7 +223,7 @@ export default function Page() {
       if(nonce!==analysisNonce.current) return;
       if(!response.ok) throw Error(typeof data.error==='string'?data.error:'SERV is unavailable.');
       if(!data.policy || !['BLOCK','REVIEW'].includes(data.policy.verdict)) throw Error('Unexpected response format.');
-      setReport({createdAt:new Date().toISOString(),mode:data.mode,proposal:submittedProposal,policy:data.policy,serv:data.serv||null,paymentExecuted:false,model:data.model,attestation:data.attestation||null,countertrace:data.countertrace});
+      setReport({createdAt:new Date().toISOString(),mode:data.mode,proposal:submittedProposal,policy:data.policy,serv:data.serv||null,paymentExecuted:false,model:data.model,attestation:data.attestation||null,countertrace:data.countertrace,auditChain:data.auditChain});
       setVerification('idle');
     }catch(e){
       if(nonce===analysisNonce.current && !(e instanceof Error && e.name==='AbortError')){
@@ -243,7 +244,7 @@ export default function Page() {
       const response=await fetch('/api/verify',{
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({attestation:report.attestation,proposal:report.proposal,policy:report.policy,serv:report.serv,countertrace:report.countertrace}),
+        body:JSON.stringify({attestation:report.attestation,proposal:report.proposal,policy:report.policy,serv:report.serv,countertrace:report.countertrace,auditChain:report.auditChain}),
       });
       const data=await response.json();
       if(nonce===verificationNonce.current) setVerification(response.ok && data.authentic===true?'verified':'invalid');
@@ -264,7 +265,8 @@ export default function Page() {
   }
   async function exportAudit() {
     if(!report)return;
-    const body={schema:'spendproof.audit.v2',...report,evidenceUrlVerification:'unverified',evidenceUrlNote:'The supporting evidence URL was checked for presence and format only. Its content and authenticity were not verified.',externalObservation:reconciliation.outcome==='NOT_RECORDED'?null:{observation,reconciliation,source:'USER_ENTERED',coveredByServerSignature:false},explanation:'Local SHA-256 is only a local checksum. The HMAC signs the purchase intent, policy and SERV assessment, NOT the user-entered Kite evidence. Neither proves a payment.'};
+    const evidenceFetched=report.policy.checks.some(c=>c.id==='evidence_fetch'&&c.passed);
+    const body={schema:'spendproof.audit.v2',...report,evidenceUrlVerification:evidenceFetched?'fetched-by-server':'unverified',evidenceUrlNote:evidenceFetched?'The server fetched the supporting evidence URL and recorded its size and SHA-256 in the evidence_fetch check. Its authenticity was not verified.':'The supporting evidence URL was checked for presence and format only. Its content and authenticity were not verified.',externalObservation:reconciliation.outcome==='NOT_RECORDED'?null:{observation,reconciliation,source:'USER_ENTERED',coveredByServerSignature:false},explanation:'Local SHA-256 is only a local checksum. The HMAC signs the purchase intent, policy and SERV assessment, NOT the user-entered Kite evidence. Neither proves a payment.'};
     const canonical=JSON.stringify(body);
     const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));
     const checksum=Array.from(new Uint8Array(bytes)).map(x=>x.toString(16).padStart(2,'0')).join('');

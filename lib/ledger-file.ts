@@ -9,8 +9,7 @@ import type { LedgerEntry, LedgerStore } from './ledger.ts';
  * mounted volume. On Vercel/serverless the filesystem is ephemeral and
  * per-instance, so pointing SPENDPROOF_LEDGER_PATH at /tmp does NOT make
  * the cumulative cap durable across instances or deploys. For a hard
- * production cap, implement LedgerStore over an external KV/DB with atomic
- * compare-and-append and inject it instead.
+ * cross-instance cap set SPENDPROOF_DATABASE_URL (lib/ledger-postgres.ts).
  *
  * Writes are atomic (tmp file + rename) and synchronous, which serializes
  * writers inside one process. It does not lock across processes.

@@ -24,6 +24,8 @@ export type OwnerApprovalPayload = {
   nonce: string;
   issuedAt: string;
   expiresAt: string;
+  /** Budget scope the owner charges this purchase to. Absent = default scope. */
+  budgetScope?: string;
 };
 
 export type ApprovalExpectation = {
@@ -53,7 +55,8 @@ export class MemoryNonceStore implements NonceStore {
 
 function canonical(payload: OwnerApprovalPayload): string {
   return ['SPENDPROOF_OWNER_APPROVAL_V1', payload.ownerId, payload.amountCents,
-    payload.currency, payload.payee, payload.nonce, payload.issuedAt, payload.expiresAt].join('|');
+    payload.currency, payload.payee, payload.nonce, payload.issuedAt, payload.expiresAt,
+    ...(payload.budgetScope === undefined ? [] : [payload.budgetScope])].join('|');
 }
 
 function sign(secret: string, payload: OwnerApprovalPayload): string {
@@ -67,13 +70,17 @@ export function mintOwnerApproval(secret: string, payload: Omit<OwnerApprovalPay
   return `${body}.${sign(secret, full)}`;
 }
 
+const SCOPE_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const NONCE_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
 
-export function verifyOwnerApproval(
+/**
+ * Everything except single use: signature, expiry, amount and payee. A caller
+ * using this must still consume the nonce atomically before acting on it.
+ */
+export function checkOwnerApproval(
   secret: string | undefined,
   token: string | null | undefined,
   expected: ApprovalExpectation,
-  nonces: NonceStore,
   now = new Date(),
 ): ApprovalVerdict {
   if (!secret || secret.length < 32) return { ok: false, reasonCode: 'APPROVAL_NOT_CONFIGURED' };
@@ -89,6 +96,7 @@ export function verifyOwnerApproval(
       !Number.isSafeInteger(payload.amountCents) || payload.amountCents <= 0 ||
       payload.currency !== 'USD' || typeof payload.payee !== 'string' || !payload.payee ||
       typeof payload.nonce !== 'string' || !NONCE_RE.test(payload.nonce) ||
+      (payload.budgetScope !== undefined && (typeof payload.budgetScope !== 'string' || !SCOPE_RE.test(payload.budgetScope))) ||
       !Number.isFinite(Date.parse(payload.issuedAt)) || !Number.isFinite(Date.parse(payload.expiresAt))) {
     return { ok: false, reasonCode: 'APPROVAL_MALFORMED' };
   }
@@ -100,9 +108,57 @@ export function verifyOwnerApproval(
       payload.payee.toLowerCase() !== expected.payee.toLowerCase()) {
     return { ok: false, reasonCode: 'APPROVAL_MISMATCH' };
   }
-  if (nonces.has(payload.nonce)) return { ok: false, reasonCode: 'APPROVAL_REPLAYED' };
-  nonces.add(payload.nonce);
   return { ok: true, payload };
+}
+
+export function verifyOwnerApproval(
+  secret: string | undefined,
+  token: string | null | undefined,
+  expected: ApprovalExpectation,
+  nonces: NonceStore,
+  now = new Date(),
+): ApprovalVerdict {
+  const verdict = checkOwnerApproval(secret, token, expected, now);
+  if (!verdict.ok) return verdict;
+  if (nonces.has(verdict.payload.nonce)) return { ok: false, reasonCode: 'APPROVAL_REPLAYED' };
+  nonces.add(verdict.payload.nonce);
+  return verdict;
+}
+
+/** Atomic "first caller wins" nonce use; false means already used. */
+export interface NonceConsumer {
+  readonly mode: string;
+  consume(nonce: string, expiresAt: string): Promise<boolean>;
+}
+
+export function asNonceConsumer(store: NonceStore): NonceConsumer {
+  return {
+    mode: store.mode,
+    consume: async nonce => {
+      if (store.has(nonce)) return false;
+      store.add(nonce);
+      return true;
+    },
+  };
+}
+
+export type BudgetClaims = { ownerId?: string | null; budgetScope?: string; budgetWindow?: string };
+export type BudgetBucket = { ownerId: string; scope: string; windowKey: string };
+
+/**
+ * Which budget a purchase is charged to. Only the signed approval and the
+ * server decide that: a caller who could name its own owner, scope or window
+ * would get a fresh, empty budget for every new name. Caller-sent values are
+ * accepted only when they agree; otherwise null (refuse).
+ */
+export function resolveBudgetBucket(
+  approval: OwnerApprovalPayload, serverWindowKey: string, claims: BudgetClaims,
+): BudgetBucket | null {
+  const bucket = { ownerId: approval.ownerId, scope: approval.budgetScope ?? 'default-budget', windowKey: serverWindowKey };
+  if (claims.ownerId != null && claims.ownerId !== bucket.ownerId) return null;
+  if (claims.budgetScope !== undefined && claims.budgetScope !== bucket.scope) return null;
+  if (claims.budgetWindow !== undefined && claims.budgetWindow !== bucket.windowKey) return null;
+  return bucket;
 }
 
 /** Payee binding for a proposal: the endpoint host the owner approved paying. */
