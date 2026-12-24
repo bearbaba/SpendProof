@@ -153,7 +153,7 @@ Per-request checks cannot see split payments: three requests of 250c each pass a
 | `SPENDPROOF_LEDGER_PATH` (JSON file) | restarts of a single process on a durable disk; ledger only |
 | neither | one running process |
 
-With Postgres, each reservation locks its budget's row, reads the total, decides and appends in one transaction, so parallel requests on different servers cannot spend the same headroom (`lib/ledger-postgres.ts`). Tables are created on first use. Any Postgres works, including one you host yourself at no cost; none is bundled or provisioned. For a hosted database, use a connection string with TLS (`sslmode=verify-full`).
+With Postgres, each reservation locks its budget's row, reads the total, decides and appends in one transaction, so parallel requests on different servers cannot spend the same headroom (`lib/ledger-postgres.ts`). Tables are created on first use. Any Postgres works, including one you host yourself at no cost; none is bundled or provisioned. For a hosted database, use a connection string with TLS (`sslmode=verify-full`). A PgBouncer pooler in transaction mode works too.
 
 If the database cannot be reached, live reviews are refused rather than falling back to memory. On Vercel, live reviews are refused outright without a database (`LEDGER_NOT_SHARED`). If a server dies between reserving and committing, that amount stays counted for 15 minutes and is then dropped by the next request on the same budget. This is safe because a review is only returned after its reservation is committed, and a dropped one can no longer be committed. Committed spend never expires.
 

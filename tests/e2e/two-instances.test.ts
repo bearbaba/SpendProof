@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -33,7 +33,7 @@ async function startInstance(env: Record<string, string>): Promise<string> {
   const child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', String(port)], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: { ...process.env, ...env,
-      NODE_OPTIONS: `--require=${JSON.stringify(resolve('tests/e2e/preload.cjs'))}`, NODE_EXTRA_CA_CERTS: join(dir, 'cert.pem'),
+      NODE_OPTIONS: `--require=${JSON.stringify(resolve('tests/e2e/preload.cjs'))}`, NODE_EXTRA_CA_CERTS: join(dir, 'ca.pem'),
       E2E_EVIDENCE_PORT: String((site.address() as AddressInfo).port),
       SPENDPROOF_ENABLE_LIVE_SERV: 'true', SPENDPROOF_ENABLE_COUNTERTRACE: 'false',
       SERV_REASONING_API_KEY: 'fake', SERV_MODEL: 'mock', SPENDPROOF_ACCESS_CODE: ACCESS,
@@ -57,6 +57,9 @@ before(async () => {
   assert.ok(existsSync('.next/BUILD_ID'), 'Run npm run build first');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=evidence.example.org',
     '-addext', 'subjectAltName=DNS:evidence.example.org', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')], { stdio: 'ignore' });
+  // Keep any CA the caller needs, e.g. for a TLS database.
+  const callerCa = process.env.NODE_EXTRA_CA_CERTS;
+  writeFileSync(join(dir, 'ca.pem'), readFileSync(join(dir, 'cert.pem'), 'utf8') + (callerCa ? readFileSync(callerCa, 'utf8') : ''));
   site = https.createServer({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) }, (req, res) => {
     if (req.url === '/to-metadata') { res.writeHead(302, { Location: 'http://169.254.169.254/latest/meta-data/' }); res.end(); return; }
     res.setHeader('Content-Type', 'text/html'); res.end('0.25 USD per call');
