@@ -43,6 +43,7 @@ export type ApprovalVerdict =
 export interface NonceStore {
   has(nonce: string): boolean;
   add(nonce: string): void;
+  delete(nonce: string): boolean;
   readonly mode: string;
 }
 
@@ -51,6 +52,7 @@ export class MemoryNonceStore implements NonceStore {
   private seen = new Set<string>();
   has(nonce: string): boolean { return this.seen.has(nonce); }
   add(nonce: string): void { this.seen.add(nonce); }
+  delete(nonce: string): boolean { return this.seen.delete(nonce); }
 }
 
 function canonical(payload: OwnerApprovalPayload): string {
@@ -128,16 +130,28 @@ export function verifyOwnerApproval(
 /** Atomic "first caller wins" nonce use; false means already used. */
 export interface NonceConsumer {
   readonly mode: string;
-  consume(nonce: string, expiresAt: string): Promise<boolean>;
+  consume(nonce: string, expiresAt: string, holder?: string): Promise<boolean>;
+  /**
+   * Give back a nonce whose request ended without a review. Only the holder
+   * that consumed it can, so a late call cannot undo someone else's use.
+   */
+  restore(nonce: string, holder: string): Promise<boolean>;
 }
 
 export function asNonceConsumer(store: NonceStore): NonceConsumer {
+  const holders = new Map<string, string>();
   return {
     mode: store.mode,
-    consume: async nonce => {
+    consume: async (nonce, _expiresAt, holder = '') => {
       if (store.has(nonce)) return false;
       store.add(nonce);
+      holders.set(nonce, holder);
       return true;
+    },
+    restore: async (nonce, holder) => {
+      if (holders.get(nonce) !== holder) return false;
+      holders.delete(nonce);
+      return store.delete(nonce);
     },
   };
 }

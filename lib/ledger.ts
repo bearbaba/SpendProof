@@ -34,6 +34,8 @@ export type LedgerEntry = {
   /** Digest of the exact purchase, so one key cannot cover two purchases. */
   requestDigest?: string;
   state: LedgerEntryState;
+  /** 1 for the first reservation of this key, +1 each time a released key is reserved again. */
+  attempt?: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -86,6 +88,13 @@ export type ReserveResult = {
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
+/**
+ * A reservation this old was abandoned, e.g. by a crash: requests are cut off
+ * after 60 seconds. Dropping it is safe even if its owner is somehow still
+ * running, because commit() then fails and no review is signed.
+ */
+export const RESERVATION_TTL_MS = 15 * 60_000;
+
 export function validReserveRequest(req: ReserveRequest): boolean {
   return ID_RE.test(req.ownerId) && ID_RE.test(req.scope) && ID_RE.test(req.windowKey ?? 'lifetime') &&
     ID_RE.test(req.idempotencyKey) &&
@@ -108,10 +117,11 @@ export function decideReservation(
   if (existing) {
     const sameRequest = existing.ownerId === req.ownerId && existing.scope === req.scope &&
       existing.windowKey === windowKey && existing.amountCents === req.amountCents &&
-      existing.requestDigest === req.requestDigest && existing.state !== 'released';
-    // Replay of the same request: never double-count.
-    return sameRequest ? { status: 'DUPLICATE', ...unchanged, entry: existing }
-      : { status: 'BLOCKED', reasonCode: 'IDEMPOTENCY_CONFLICT', ...unchanged };
+      existing.requestDigest === req.requestDigest;
+    if (!sameRequest) return { status: 'BLOCKED', reasonCode: 'IDEMPOTENCY_CONFLICT', ...unchanged };
+    // Replay of the same request: never double-count. A released one ended
+    // without a review, so retrying it is a normal reservation, checked below.
+    if (existing.state !== 'released') return { status: 'DUPLICATE', ...unchanged, entry: existing };
   }
   if (before + req.amountCents > req.capCents) {
     return { status: 'BLOCKED', reasonCode: 'CUMULATIVE_BUDGET_EXCEEDED', ...unchanged };
@@ -124,7 +134,8 @@ export function decideReservation(
       idempotencyKey: req.idempotencyKey, ownerId: req.ownerId, scope: req.scope,
       windowKey, amountCents: req.amountCents,
       ...(req.requestDigest === undefined ? {} : { requestDigest: req.requestDigest }),
-      state: 'reserved', createdAt: now, updatedAt: now,
+      state: 'reserved', attempt: (existing?.attempt ?? (existing ? 1 : 0)) + 1,
+      createdAt: existing?.createdAt ?? now, updatedAt: now,
     } };
 }
 
@@ -132,8 +143,12 @@ export function decideReservation(
 export interface AsyncLedger {
   readonly mode: string;
   reserve(req: ReserveRequest): Promise<ReserveResult>;
-  commit(idempotencyKey: string): Promise<boolean>;
-  release(idempotencyKey: string): Promise<boolean>;
+  /**
+   * Both act only on the given attempt (from the reservation's entry), so a
+   * late call from an earlier attempt cannot touch a newer one's reservation.
+   */
+  commit(idempotencyKey: string, attempt?: number): Promise<boolean>;
+  release(idempotencyKey: string, attempt?: number): Promise<boolean>;
   totalCents(ownerId: string, scope: string, windowKey?: string): Promise<number>;
 }
 
@@ -142,8 +157,8 @@ export function asAsyncLedger(ledger: BudgetLedger): AsyncLedger {
   return {
     mode: ledger.mode,
     reserve: async req => ledger.reserve(req),
-    commit: async key => ledger.commit(key),
-    release: async key => ledger.release(key),
+    commit: async (key, attempt) => ledger.commit(key, undefined, attempt),
+    release: async (key, attempt) => ledger.release(key, undefined, attempt),
     totalCents: async (ownerId, scope, windowKey) => ledger.totalCents(ownerId, scope, windowKey),
   };
 }
@@ -168,30 +183,41 @@ export class BudgetLedger {
    */
   reserve(req: ReserveRequest): ReserveResult {
     const valid = validReserveRequest(req);
+    if (valid) this.releaseAbandoned(req);
     const before = valid ? this.activeTotal(req.ownerId, req.scope, req.windowKey ?? 'lifetime') : 0;
     const existing = valid ? this.store.load().find(e => e.idempotencyKey === req.idempotencyKey) : undefined;
     const result = decideReservation(req, before, existing);
-    if (result.status === 'RESERVED') this.store.insert(result.entry!);
+    if (result.status === 'RESERVED') existing ? this.store.update(result.entry!) : this.store.insert(result.entry!);
     return result;
   }
 
-  private transition(idempotencyKey: string, state: LedgerEntryState, now?: string): boolean {
+  private releaseAbandoned(req: ReserveRequest): void {
+    const now = req.now ?? new Date().toISOString();
+    for (const e of this.store.load()) {
+      if (e.state === 'reserved' && e.ownerId === req.ownerId && e.scope === req.scope &&
+          e.windowKey === (req.windowKey ?? 'lifetime') && Date.parse(now) - Date.parse(e.updatedAt) > RESERVATION_TTL_MS) {
+        this.store.update({ ...e, state: 'released', updatedAt: now });
+      }
+    }
+  }
+
+  private transition(idempotencyKey: string, state: LedgerEntryState, now: string | undefined, attempt: number): boolean {
     const entry = this.store.load().find(e => e.idempotencyKey === idempotencyKey);
-    if (!entry || entry.state === 'released') return false;
+    if (!entry || (entry.attempt ?? 1) !== attempt || entry.state === 'released') return false;
     if (entry.state === state) return true;
     this.store.update({ ...entry, state, updatedAt: now ?? new Date().toISOString() });
     return true;
   }
 
-  commit(idempotencyKey: string, now?: string): boolean {
-    return this.transition(idempotencyKey, 'committed', now);
+  commit(idempotencyKey: string, now?: string, attempt = 1): boolean {
+    return this.transition(idempotencyKey, 'committed', now, attempt);
   }
 
   /** Free a reservation after a downstream gate blocks. Committed entries stay. */
-  release(idempotencyKey: string, now?: string): boolean {
+  release(idempotencyKey: string, now?: string, attempt = 1): boolean {
     const entry = this.store.load().find(e => e.idempotencyKey === idempotencyKey);
     if (!entry || entry.state !== 'reserved') return false;
-    return this.transition(idempotencyKey, 'released', now);
+    return this.transition(idempotencyKey, 'released', now, attempt);
   }
 
   totalCents(ownerId: string, scope: string, windowKey = 'lifetime'): number {

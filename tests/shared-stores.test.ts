@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { asAsyncLedger, BudgetLedger, MemoryLedgerStore } from '../lib/ledger.ts';
+import { asAsyncLedger, BudgetLedger, MemoryLedgerStore, RESERVATION_TTL_MS } from '../lib/ledger.ts';
 import { asNonceConsumer, checkOwnerApproval, MemoryNonceStore, mintOwnerApproval, resolveBudgetBucket, type OwnerApprovalPayload } from '../lib/owner-approval.ts';
 import { createStores, sharedStoreMissing } from '../lib/server-ledger.ts';
 
@@ -78,4 +78,48 @@ test('an unreachable database rejects; it never falls back to memory', async () 
   await assert.rejects(stores.ledger.reserve(req('down-1')));
   await assert.rejects(stores.nonces.consume('nonce-0001', approval.expiresAt));
   await assert.rejects(stores.audit.get(1));
+});
+
+test('a released key can be retried, and a late call from the first attempt cannot touch the second', () => {
+  const ledger = new BudgetLedger(new MemoryLedgerStore());
+  const digest = 'a'.repeat(64);
+  assert.equal(ledger.reserve(req('retry', digest)).entry?.attempt, 1);
+  assert.equal(ledger.release('retry', undefined, 1), true);
+  assert.equal(ledger.reserve(req('retry', 'b'.repeat(64))).reasonCode, 'IDEMPOTENCY_CONFLICT');
+  const second = ledger.reserve(req('retry', digest));
+  assert.deepEqual([second.status, second.entry?.attempt], ['RESERVED', 2]);
+  assert.equal(ledger.release('retry', undefined, 1), false);
+  assert.equal(ledger.commit('retry', undefined, 1), false);
+  assert.equal(ledger.totalCents('owner-1', 'default-budget'), 25);
+  assert.equal(ledger.commit('retry', undefined, 2), true);
+  assert.equal(ledger.reserve(req('retry', digest)).status, 'DUPLICATE');
+});
+
+test('retrying a released key is still held to the cap', () => {
+  const ledger = new BudgetLedger(new MemoryLedgerStore());
+  ledger.reserve(req('retry')); ledger.release('retry');
+  assert.equal(ledger.reserve({ ...req('big'), amountCents: 100 }).status, 'RESERVED');
+  assert.equal(ledger.reserve(req('retry')).reasonCode, 'CUMULATIVE_BUDGET_EXCEEDED');
+});
+
+test('an abandoned reservation is dropped after the limit; committed spend never is', () => {
+  const ledger = new BudgetLedger(new MemoryLedgerStore());
+  const start = Date.parse('2026-12-24T00:00:00Z');
+  const at = (ms: number) => new Date(start + ms).toISOString();
+  ledger.reserve({ ...req('spent'), now: at(0) }); ledger.commit('spent', at(0));
+  ledger.reserve({ ...req('dead'), amountCents: 75, now: at(0) });
+  assert.equal(ledger.reserve({ ...req('new'), now: at(RESERVATION_TTL_MS) }).status, 'BLOCKED');
+  assert.equal(ledger.reserve({ ...req('new'), now: at(RESERVATION_TTL_MS + 1) }).status, 'RESERVED');
+  assert.equal(ledger.commit('dead'), false);
+  assert.equal(ledger.totalCents('owner-1', 'default-budget'), 50);
+});
+
+test('only the request that used a nonce can give it back', async () => {
+  const nonces = asNonceConsumer(new MemoryNonceStore());
+  assert.equal(await nonces.consume('nonce-0001', approval.expiresAt, 'a'), true);
+  assert.equal(await nonces.restore('nonce-0001', 'b'), false);
+  assert.equal(await nonces.consume('nonce-0001', approval.expiresAt, 'b'), false);
+  assert.equal(await nonces.restore('nonce-0001', 'a'), true);
+  assert.equal(await nonces.consume('nonce-0001', approval.expiresAt, 'b'), true);
+  assert.equal(await nonces.restore('nonce-0001', 'a'), false);
 });
